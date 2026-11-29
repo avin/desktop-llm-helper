@@ -7,6 +7,8 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
+#include <QScrollBar>
+#include <QStyleFactory>
 #include <QSignalSpy>
 #include <QTextBlock>
 #include <QTextBrowser>
@@ -216,6 +218,42 @@ private slots:
         QVERIFY(sawHeading);
         QVERIFY(sawCode);
         QVERIFY(sawList);
+    }
+
+    void inputStartsAtOneLineWithoutScrollbar() {
+        // Как в main.cpp: стиль Fusion и таблица стилей приложения. С ней рамка и отступы поля
+        // ввода применяются только при показе окна, и раньше высота считалась по старым значениям.
+        const QString previousStyleSheet = qApp->styleSheet();
+        qApp->setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+        qApp->setStyleSheet(QStringLiteral("QToolTip { color: #000000; }"));
+        const auto restoreStyleSheet = qScopeGuard([&]() { qApp->setStyleSheet(previousStyleSheet); });
+
+        server->enqueue(FakeHttpServer::sse({sseDelta(QStringLiteral("ok")), "data: [DONE]\n\n"}));
+        ChatWindow *chat = createWindow();
+        chat->start(QStringLiteral("text"));
+        QTest::qWait(100);
+        QPlainTextEdit *edit = input();
+        const int oneLineHeight = edit->height();
+        QVERIFY(!edit->verticalScrollBar()->isVisible());
+        QVERIFY2(edit->viewport()->height() >= edit->document()->size().height() * edit->fontMetrics().lineSpacing(),
+                 "one line must fit without scrolling");
+
+        edit->setFocus();
+        QTest::qWait(100);
+        QCOMPARE(edit->height(), oneLineHeight);
+        QVERIFY(!edit->verticalScrollBar()->isVisible());
+
+        // Поле по-прежнему растет до 5 строк, дальше появляется прокрутка.
+        edit->setPlainText(QStringLiteral("1\n2\n3"));
+        QTRY_VERIFY_WITH_TIMEOUT(edit->height() > oneLineHeight, 2000);
+        QVERIFY(!edit->verticalScrollBar()->isVisible());
+        const int threeLineHeight = edit->height();
+        edit->setPlainText(QStringLiteral("1\n2\n3\n4\n5\n6\n7"));
+        QTRY_VERIFY_WITH_TIMEOUT(edit->verticalScrollBar()->isVisible(), 2000);
+        QVERIFY(edit->height() > threeLineHeight);
+        edit->clear();
+        QTRY_COMPARE_WITH_TIMEOUT(edit->height(), oneLineHeight, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(!edit->verticalScrollBar()->isVisible(), 2000);
     }
 
     void linksDoNotReplaceTheTranscript() {

@@ -244,12 +244,17 @@ void ChatWindow::updateActionButton() {
 }
 
 void ChatWindow::updateInputHeight() {
+    // Рамка и отступы из таблицы стилей учитываются только после полировки виджета.
+    input->ensurePolished();
     QTextDocument *doc = input->document();
     int visualLines = 0;
     for (QTextBlock block = doc->begin(); block.isValid(); block = block.next()) {
         const QTextLayout *layout = block.layout();
         visualLines += layout ? qMax(1, layout->lineCount()) : 1;
     }
+    // Полоса прокрутки нужна, только когда текст не помещается в максимальную высоту.
+    input->setVerticalScrollBarPolicy(visualLines > kMaxInputLines ? Qt::ScrollBarAsNeeded
+                                                                   : Qt::ScrollBarAlwaysOff);
     visualLines = qBound(1, visualLines, kMaxInputLines);
 
     const int lineHeight = QFontMetrics(input->font()).lineSpacing();
@@ -348,6 +353,12 @@ QString ChatWindow::pendingReplyMarkdown() const {
 }
 
 bool ChatWindow::eventFilter(QObject *watched, QEvent *event) {
+    // Высота зависит от рамки и шрифта, которые меняются при полировке и показе виджета,
+    // а сигнал documentSizeChanged в этом случае не приходит.
+    if (watched == input && (event->type() == QEvent::Show || event->type() == QEvent::StyleChange
+                             || event->type() == QEvent::FontChange)) {
+        QTimer::singleShot(0, this, &ChatWindow::updateInputHeight);
+    }
     if (watched == input && event->type() == QEvent::KeyPress) {
         auto *keyEvent = static_cast<QKeyEvent *>(event);
         const bool isEnter = keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter;
