@@ -85,5 +85,18 @@ Component.prototype.createOperations = function()
             "workingDirectory=@TargetDir@",
             "iconPath=@TargetDir@/DesktopLLMHelper.exe"
         );
+
+        addQuietUninstallString();
     }
+}
+
+// Qt IFW не пишет QuietUninstallString, а без него winget не может удалить или обновить программу без окон.
+// Обратные слэши в строковых литералах аргументов операций IFW теряет, поэтому путь собирается через toNativeSeparators.
+function addQuietUninstallString()
+{
+    var uninstallKey = installer.toNativeSeparators(
+        "HKCU/Software/Microsoft/Windows/CurrentVersion/Uninstall/" + installer.value("ProductUUID"));
+    var maintenanceTool = installer.toNativeSeparators(installer.value("TargetDir") + "/maintenancetool.exe");
+    component.addOperation("Execute", "reg.exe", "add", uninstallKey, "/v", "QuietUninstallString",
+                           "/t", "REG_SZ", "/d", "\"" + maintenanceTool + "\" purge --confirm-command", "/f");
 }
