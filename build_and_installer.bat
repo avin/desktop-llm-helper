@@ -1,7 +1,9 @@
 @echo off
 setlocal
 
-:: Run from a plain Command Prompt; uses Qt-installed MinGW 13.1.0 toolchain
+:: Run from a plain Command Prompt. Qt, Qt Installer Framework and the MinGW toolchain are
+:: detected automatically (newest versions under QT_ROOT, default C:\Qt). To force specific
+:: paths, set QT_DIR, IFW_DIR or MINGW_COMPILER_DIR before running this script.
 
 :: Project root directory (trim trailing slash)
 set "PROJECT_ROOT=%~dp0"
@@ -15,17 +17,29 @@ if "%APP_VERSION%"=="" set "APP_VERSION=1.0.0"
 :: Clean build directory before starting
 if exist "%BUILD_DIR%" rd /s /q "%BUILD_DIR%"
 
-:: Paths to Qt (MinGW build) and Qt Installer Framework
-set "QT_DIR=C:\Qt\6.8.1\mingw_64"
-set "IFW_DIR=C:\Qt\Tools\QtInstallerFramework\4.9"
-
-:: MinGW-w64 13.1.0 toolchain directory
-set "MINGW_COMPILER_DIR=C:\Qt\Tools\mingw1310_64\bin"
-if not exist "%MINGW_COMPILER_DIR%\g++.exe" (
-    echo [Error] g++.exe not found in %MINGW_COMPILER_DIR%
+:: Detect Qt (MinGW kit), Qt Installer Framework and MinGW; explicitly set variables win
+if not defined QT_ROOT set "QT_ROOT=C:\Qt"
+for /f "usebackq tokens=1,* delims==" %%A in (`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%PROJECT_ROOT%\scripts\find_qt_tools.ps1" -QtRoot "%QT_ROOT%"`) do (
+    if not defined %%A set "%%A=%%B"
+)
+if not exist "%QT_DIR%\bin\windeployqt.exe" (
+    echo [Error] Qt MinGW kit not found under %QT_ROOT%. Install Qt for MinGW or set QT_DIR.
     pause
     exit /b 1
 )
+if not exist "%IFW_DIR%\bin\binarycreator.exe" (
+    echo [Error] Qt Installer Framework not found under %QT_ROOT%\Tools. Install it or set IFW_DIR.
+    pause
+    exit /b 1
+)
+if not exist "%MINGW_COMPILER_DIR%\g++.exe" (
+    echo [Error] MinGW toolchain not found under %QT_ROOT%\Tools. Install it or set MINGW_COMPILER_DIR.
+    pause
+    exit /b 1
+)
+echo Using Qt:      %QT_DIR%
+echo Using IFW:     %IFW_DIR%
+echo Using MinGW:   %MINGW_COMPILER_DIR%
 
 :: Add MinGW to PATH and set make tool
 set "PATH=%MINGW_COMPILER_DIR%;%PATH%"
@@ -42,6 +56,8 @@ cmake -G "MinGW Makefiles" ^
       -DCMAKE_C_COMPILER="%MINGW_COMPILER_DIR%\gcc.exe" ^
       -DCMAKE_CXX_COMPILER="%MINGW_COMPILER_DIR%\g++.exe" ^
       -DCMAKE_MAKE_PROGRAM="%MAKE_TOOL%" ^
+      -DCMAKE_PREFIX_PATH="%QT_DIR%" ^
+      -DDESKTOPLLMHELPER_BUILD_TESTS=OFF ^
       "%PROJECT_ROOT%"
 if errorlevel 1 (
     echo [Error] CMake configuration failed.
@@ -103,8 +119,9 @@ if not exist "%PROJECT_ROOT%\installer\packages" (
 )
 
 :: Create installer
-if exist "%INSTALLER_DIR%" rd /s /q "%INSTALLER_DIR%"
-mkdir "%INSTALLER_DIR%"
+:: Only the installer being rebuilt is replaced; other files in the folder are kept
+if not exist "%INSTALLER_DIR%" mkdir "%INSTALLER_DIR%"
+if exist "%INSTALLER_DIR%\DesktopLLMHelperInstaller-%APP_VERSION%.exe" del /q "%INSTALLER_DIR%\DesktopLLMHelperInstaller-%APP_VERSION%.exe"
 "%IFW_DIR%\bin\binarycreator.exe" ^
     --config "%PROJECT_ROOT%\installer\config\config.xml" ^
     --packages "%PROJECT_ROOT%\installer\packages" ^
