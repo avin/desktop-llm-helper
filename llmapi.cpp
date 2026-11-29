@@ -186,6 +186,19 @@ QByteArray authorizationHeader(const QString &apiKey) {
     return "Bearer " + key.toUtf8();
 }
 
+QList<QPair<QByteArray, QByteArray>> attributionHeaders(const QUrl &url) {
+    const QString host = url.host().toLower();
+    if (host != QLatin1String("openrouter.ai") && !host.endsWith(QLatin1String(".openrouter.ai")))
+        return {};
+    // HTTP-Referer служит идентификатором приложения на OpenRouter: менять его нельзя,
+    // иначе статистика начнется заново под новой записью.
+    return {
+        {"HTTP-Referer", "https://github.com/avin/desktop-llm-helper"},
+        {"X-OpenRouter-Title", "Desktop LLM Helper"},
+        {"X-OpenRouter-Categories", "writing-assistant,programming-app"},
+    };
+}
+
 QString applyCharLimit(const QString &text, int maxChars) {
     if (maxChars > 0 && text.size() > maxChars)
         return text.left(maxChars);

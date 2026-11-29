@@ -145,6 +145,8 @@ void LlmRequest::sendAttempt() {
         request.setRawHeader("Accept", "text/event-stream");
     if (!options.authorization.isEmpty())
         request.setRawHeader("Authorization", options.authorization);
+    for (const auto &header : LlmApi::attributionHeaders(options.url))
+        request.setRawHeader(header.first, header.second);
     if (options.transferTimeoutMs > 0)
         request.setTransferTimeout(options.transferTimeoutMs);
 

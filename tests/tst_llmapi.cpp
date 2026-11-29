@@ -100,6 +100,20 @@ private slots:
         QVERIFY(LlmApi::authorizationHeader(QStringLiteral("   ")).isEmpty());
     }
 
+    void attributionHeadersOnlyForOpenRouter() {
+        const auto headers = LlmApi::attributionHeaders(QUrl("https://openrouter.ai/api/v1/chat/completions"));
+        QHash<QByteArray, QByteArray> byName;
+        for (const auto &header : headers)
+            byName.insert(header.first, header.second);
+        QCOMPARE(byName.value("HTTP-Referer"), QByteArray("https://github.com/avin/desktop-llm-helper"));
+        QCOMPARE(byName.value("X-OpenRouter-Title"), QByteArray("Desktop LLM Helper"));
+
+        QVERIFY(!LlmApi::attributionHeaders(QUrl("https://API.OpenRouter.ai/v1")).isEmpty());
+        QVERIFY(LlmApi::attributionHeaders(QUrl("https://api.openai.com/v1/chat/completions")).isEmpty());
+        QVERIFY(LlmApi::attributionHeaders(QUrl("https://notopenrouter.ai/v1")).isEmpty());
+        QVERIFY(LlmApi::attributionHeaders(QUrl("http://127.0.0.1:11434/v1")).isEmpty());
+    }
+
     void providerTemplatesAreUsable() {
         QSet<QString> names;
         bool seenLocal = false;

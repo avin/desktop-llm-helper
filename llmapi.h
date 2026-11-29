@@ -7,6 +7,7 @@
 #include <QList>
 #include <QNetworkProxy>
 #include <QNetworkReply>
+#include <QPair>
 #include <QString>
 #include <QUrl>
 
@@ -30,6 +31,9 @@ QUrl buildApiUrl(const QString &baseUrl, const QString &endpoint);
 QNetworkProxy proxyFromText(const QString &text, bool *ok = nullptr);
 
 QByteArray authorizationHeader(const QString &apiKey);
+// Заголовки атрибуции приложения для OpenRouter: по ним запросы попадают в статистику
+// и рейтинг приложений на openrouter.ai. Другим провайдерам ничего не добавляется.
+QList<QPair<QByteArray, QByteArray>> attributionHeaders(const QUrl &url);
 QString applyCharLimit(const QString &text, int maxChars);
 // Настройка модели, с которой выполняется задача: своя или по умолчанию.
 const ModelSetup &effectiveModelSetup(const TaskDefinition &task, const AppSettings &settings);
