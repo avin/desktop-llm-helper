@@ -13,7 +13,7 @@ private slots:
     void defaultConfigHasExplainTask() {
         const AppConfig config = ConfigStore::defaultConfig();
         QCOMPARE(config.settings.hotkey, QStringLiteral("Ctrl+Shift+Space"));
-        QCOMPARE(config.settings.maxChars, 1000);
+        QCOMPARE(config.settings.maxChars, 10000);
         QCOMPARE(config.tasks.size(), 1);
         QVERIFY(config.tasks.first().name.endsWith(QStringLiteral("Explain")));
         QVERIFY(!config.tasks.first().insertMode);

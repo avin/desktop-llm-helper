@@ -34,10 +34,10 @@ struct TaskDefinition {
     QString hotkey;
     bool showInMenu = true;
     bool insertMode = true;
-    int maxTokens = 300;
+    int maxTokens = 2000;
     double temperature = 0.5;
     int responseWidth = 600;
-    int responseHeight = 200;
+    int responseHeight = 320;
     int responseZoom = 0;
     QJsonObject modelParameters;
 };

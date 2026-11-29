@@ -25,7 +25,7 @@ constexpr int kRenderIntervalMs = 50;
 constexpr int kReplyIndicatorIntervalMs = 500;
 constexpr int kMaxInputLines = 5;
 constexpr int kDefaultWidth = 600;
-constexpr int kDefaultHeight = 200;
+constexpr int kDefaultHeight = 320;
 
 const QString kSendGlyph = QStringLiteral("➜");
 const QString kStopGlyph = QStringLiteral("■");

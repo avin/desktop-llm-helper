@@ -130,13 +130,13 @@ AppConfig ConfigStore::defaultConfig() {
     config.settings.apiKey = "YOUR_API_KEY_HERE";
     config.settings.proxy = "";
     config.settings.hotkey = "Ctrl+Shift+Space";
-    config.settings.maxChars = 1000;
+    config.settings.maxChars = 10000;
 
     TaskDefinition task;
     task.name = QString::fromUtf8("\xF0\x9F\xA7\xA0 Explain");
     task.prompt = "Explain the meaning of what will be written. The explanation should be brief, in 1-4 sentences.";
     task.insertMode = false;
-    task.maxTokens = 300;
+    task.maxTokens = 2000;
     task.temperature = 0.5;
     config.tasks.append(task);
     return config;
