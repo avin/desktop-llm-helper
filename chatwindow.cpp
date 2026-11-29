@@ -1,5 +1,6 @@
 #include "chatwindow.h"
 
+#include "apptheme.h"
 #include "chatmarkdown.h"
 #include "markdownview.h"
 #include "screenutils.h"
@@ -101,9 +102,6 @@ void ChatWindow::buildUi() {
     input = new QPlainTextEdit(inputRow);
     input->setObjectName(QStringLiteral("chatInput"));
     input->setPlaceholderText(tr("Type a follow-up message"));
-    input->setStyleSheet(
-        QStringLiteral("QPlainTextEdit { background-color: #ffffff; border: 1px solid %1; padding: 4px; }")
-            .arg(view->palette().color(QPalette::Mid).name()));
     input->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     input->setTabChangesFocus(true);
     input->installEventFilter(this);
@@ -121,13 +119,6 @@ void ChatWindow::buildUi() {
     actionButton->setFont(actionFont);
     actionButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     actionButton->setFixedWidth(44);
-    actionButton->setStyleSheet(QStringLiteral(
-        "QPushButton { text-align: center; padding: 0 0 2px 0; border: 1px solid #8a8a8a;"
-        "  background-color: #f5f5f5; color: #202020; }"
-        "QPushButton:hover:enabled { background-color: #ececec; }"
-        "QPushButton:pressed:enabled { background-color: #dfdfdf; }"
-        "QPushButton:disabled { color: rgba(32, 32, 32, 110); border: 1px solid #d8d8d8;"
-        "  background-color: rgba(245, 245, 245, 160); }"));
     connect(actionButton, &QPushButton::clicked, this, [this]() {
         if (requestInFlight)
             cancelRequest();
@@ -140,6 +131,7 @@ void ChatWindow::buildUi() {
     layout->addWidget(quoteChip, 0);
     layout->addWidget(inputRow, 0);
 
+    applyThemeStyles();
     updateInputHeight();
     updateActionButton();
 }
@@ -148,8 +140,6 @@ void ChatWindow::buildQuoteChip() {
     // Цитата выделения над полем ввода: пользователь дописывает к ней вопрос и отправляет.
     quoteChip = new QFrame(this);
     quoteChip->setObjectName(QStringLiteral("quoteChip"));
-    quoteChip->setStyleSheet(QStringLiteral(
-        "QFrame#quoteChip { background-color: #f3f4f6; border-left: 3px solid #8a8a8a; }"));
     auto *chipLayout = new QHBoxLayout(quoteChip);
     chipLayout->setContentsMargins(8, 4, 2, 4);
     chipLayout->setSpacing(4);
@@ -165,7 +155,6 @@ void ChatWindow::buildQuoteChip() {
     quoteLabel->setObjectName(QStringLiteral("quoteLabel"));
     quoteLabel->setTextFormat(Qt::PlainText);
     quoteLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    quoteLabel->setStyleSheet(QStringLiteral("QLabel { color: #57606a; }"));
     quoteLabel->setCursor(Qt::PointingHandCursor);
     quoteLabel->installEventFilter(this);
     quoteScroll->setWidget(quoteLabel);
@@ -181,6 +170,32 @@ void ChatWindow::buildQuoteChip() {
     chipLayout->addWidget(removeButton, 0, Qt::AlignTop);
 
     quoteChip->hide();
+}
+
+void ChatWindow::applyThemeStyles() {
+    const QPalette pal = palette();
+    const ThemeColors &c = AppTheme::colors(pal);
+    input->setStyleSheet(QStringLiteral("QPlainTextEdit { background-color: %1; border: 1px solid %2; padding: 4px; }")
+                             .arg(pal.color(QPalette::Base).name(), pal.color(QPalette::Mid).name()));
+
+    QColor disabledText = c.buttonText;
+    disabledText.setAlpha(110);
+    QColor disabledBackground = c.buttonBackground;
+    disabledBackground.setAlpha(160);
+    actionButton->setStyleSheet(
+        QStringLiteral("QPushButton { text-align: center; padding: 0 0 2px 0; border: 1px solid %1;"
+                       "  background-color: %2; color: %3; }"
+                       "QPushButton:hover:enabled { background-color: %4; }"
+                       "QPushButton:pressed:enabled { background-color: %5; }"
+                       "QPushButton:disabled { color: %6; border: 1px solid %7; background-color: %8; }")
+            .arg(c.strongBorder.name(), c.buttonBackground.name(), c.buttonText.name(),
+                 c.buttonHover.name(), c.buttonPressed.name(), disabledText.name(QColor::HexArgb),
+                 c.disabledBorder.name(), disabledBackground.name(QColor::HexArgb)));
+
+    quoteChip->setStyleSheet(
+        QStringLiteral("QFrame#quoteChip { background-color: %1; border-left: 3px solid %2; }")
+            .arg(c.subtleBackground.name(), c.strongBorder.name()));
+    quoteLabel->setStyleSheet(QStringLiteral("QLabel { color: %1; }").arg(c.mutedText.name()));
 }
 
 void ChatWindow::setQuote(const QString &text) {
@@ -438,13 +453,15 @@ void ChatWindow::render() {
             break;
         case Entry::Kind::Notice:
             startNewBlock(cursor);
-            cursor.insertHtml(QStringLiteral("<p style=\"color:#57606a;\"><i>%1</i></p>")
-                                  .arg(entry.text.toHtmlEscaped()));
+            cursor.insertHtml(QStringLiteral("<p style=\"color:%1;\"><i>%2</i></p>")
+                                  .arg(AppTheme::colors(view->palette()).mutedText.name(),
+                                       entry.text.toHtmlEscaped()));
             break;
         case Entry::Kind::Error:
             startNewBlock(cursor);
-            cursor.insertHtml(QStringLiteral("<p style=\"color:#cf222e;\"><b>%1</b> %2</p>")
-                                  .arg(tr("Error:").toHtmlEscaped(), entry.text.toHtmlEscaped()));
+            cursor.insertHtml(QStringLiteral("<p style=\"color:%1;\"><b>%2</b> %3</p>")
+                                  .arg(AppTheme::colors(view->palette()).errorText.name(),
+                                       tr("Error:").toHtmlEscaped(), entry.text.toHtmlEscaped()));
             break;
         }
     }
@@ -530,6 +547,15 @@ void ChatWindow::keyPressEvent(QKeyEvent *event) {
         return;
     }
     QWidget::keyPressEvent(event);
+}
+
+void ChatWindow::changeEvent(QEvent *event) {
+    QWidget::changeEvent(event);
+    if (event->type() != QEvent::PaletteChange || !quoteLabel)
+        return;
+    applyThemeStyles();
+    // Дочерние виджеты получают новую палитру позже окна: перестраиваем документ после них.
+    scheduleRender();
 }
 
 void ChatWindow::resizeEvent(QResizeEvent *event) {

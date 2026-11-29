@@ -1,5 +1,7 @@
 #include "modelselectbox.h"
 
+#include "apptheme.h"
+
 #include <QFrame>
 #include <QGuiApplication>
 #include <QLabel>
@@ -115,10 +117,6 @@ void ModelSelectBox::showTooltipFor(const ModelInfo &model, const QRect &globalA
     if (!tooltip) {
         tooltip = new QFrame(this, Qt::ToolTip | Qt::FramelessWindowHint);
         tooltip->setObjectName(QStringLiteral("modelInfoTooltip"));
-        tooltip->setStyleSheet(QStringLiteral(
-            "QFrame#modelInfoTooltip { background: #ffffe1; border: 1px solid #767676; }"
-            "QLabel { color: #202020; }"
-        ));
         auto *layout = new QVBoxLayout(tooltip);
         layout->setContentsMargins(8, 6, 8, 6);
         layout->setSpacing(4);
@@ -138,6 +136,13 @@ void ModelSelectBox::showTooltipFor(const ModelInfo &model, const QRect &globalA
         layout->addWidget(tooltipPricing);
         layout->addWidget(tooltipKnowledge);
     }
+    // Тема может смениться, пока подсказка скрыта: цвета берутся при каждом показе.
+    const QPalette pal = palette();
+    tooltip->setStyleSheet(QStringLiteral("QFrame#modelInfoTooltip { background: %1; border: 1px solid %2; }"
+                                          "QLabel { color: %3; }")
+                               .arg(pal.color(QPalette::ToolTipBase).name(),
+                                    AppTheme::colors(pal).tooltipBorder.name(),
+                                    pal.color(QPalette::ToolTipText).name()));
 
     tooltipName->setText(richFieldText(QStringLiteral("Name"), model.name));
     tooltipDescription->setText(richFieldText(QStringLiteral("Description"), model.description));

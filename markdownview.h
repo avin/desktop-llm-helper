@@ -5,6 +5,7 @@
 
 #include "configstore.h"
 
+class MarkdownCodeHighlighter;
 class QPainter;
 class QTextCursor;
 
@@ -32,14 +33,17 @@ signals:
     void zoomStepsChanged(int steps);
 
 protected:
+    void changeEvent(QEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
 
 private:
+    void applyThemeColors();
     qreal userMessageLeftMargin() const;
     void paintQuoteBars(QPainter &painter, const QRect &area);
 
+    MarkdownCodeHighlighter *highlighter = nullptr;
     QString codeFamily;
     int zoom = 0;
     int wheelAccumulator = 0;

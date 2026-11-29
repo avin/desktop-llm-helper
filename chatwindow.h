@@ -34,6 +34,7 @@ signals:
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void changeEvent(QEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
@@ -51,6 +52,7 @@ private:
 
     void buildUi();
     void buildQuoteChip();
+    void applyThemeStyles();
     void setQuote(const QString &text);
     void removeQuote();
     void toggleQuoteExpanded();

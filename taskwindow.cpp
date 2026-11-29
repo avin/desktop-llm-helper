@@ -1,5 +1,6 @@
 #include "taskwindow.h"
 
+#include "apptheme.h"
 #include "chatwindow.h"
 #include "screenutils.h"
 
@@ -23,18 +24,21 @@ constexpr int kPasteRetryDelayMs = 50;
 constexpr int kLoadingFollowIntervalMs = 16;
 constexpr int kLoadingAnimationIntervalMs = 500;
 
-const char kMenuButtonStyle[] =
-    "QPushButton {"
-    "   text-align: left;"
-    "   padding: 2px 8px;"
-    "   border: 1px solid #adadad;"
-    "   background-color: #e1e1e1;"
-    "}"
-    "QPushButton:hover, QPushButton[menuActive=\"true\"] {"
-    "   outline: 0;"
-    "   border: 1px solid #0078d7;"
-    "   background-color: #e5f1fb;"
-    "}";
+QString menuButtonStyle(const ThemeColors &colors) {
+    return QStringLiteral("QPushButton {"
+                          "   text-align: left;"
+                          "   padding: 2px 8px;"
+                          "   border: 1px solid %1;"
+                          "   background-color: %2;"
+                          "}"
+                          "QPushButton:hover, QPushButton[menuActive=\"true\"] {"
+                          "   outline: 0;"
+                          "   border: 1px solid %3;"
+                          "   background-color: %4;"
+                          "}")
+        .arg(colors.menuItemBorder.name(), colors.menuItemBackground.name(), colors.accent.name(),
+             colors.menuItemHover.name());
+}
 
 bool isKeyDownMessage(WPARAM wParam) {
     return wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
@@ -79,7 +83,8 @@ void TaskWindow::showMenu() {
 
     auto *container = new QWidget(this);
     container->setObjectName(QStringLiteral("container"));
-    container->setStyleSheet(QStringLiteral("QWidget#container { background-color: white; }"));
+    container->setStyleSheet(QStringLiteral("QWidget#container { background-color: %1; }")
+                                 .arg(palette().color(QPalette::Base).name()));
     auto *shadow = new QGraphicsDropShadowEffect(container);
     shadow->setBlurRadius(10);
     shadow->setColor(QColor(0, 0, 0, 160));
@@ -90,12 +95,13 @@ void TaskWindow::showMenu() {
     layout->setContentsMargins(2, 2, 2, 2);
     layout->setSpacing(2);
 
+    const QString buttonStyle = menuButtonStyle(AppTheme::colors(palette()));
     for (int i = 0; i < tasks.size(); ++i) {
         const TaskDefinition &task = tasks.at(i);
         if (!task.showInMenu)
             continue;
         auto *button = new QPushButton(task.name.isEmpty() ? tr("<Unnamed>") : task.name, container);
-        button->setStyleSheet(QLatin1String(kMenuButtonStyle));
+        button->setStyleSheet(buttonStyle);
         button->setFocusPolicy(Qt::NoFocus);
         button->setProperty("menuIndex", menuButtons.size());
         button->installEventFilter(this);

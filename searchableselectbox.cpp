@@ -1,5 +1,7 @@
 #include "searchableselectbox.h"
 
+#include "apptheme.h"
+
 #include <QAbstractListModel>
 #include <QFrame>
 #include <QItemSelectionModel>
@@ -72,7 +74,7 @@ public:
             ? option.palette.highlightedText().color()
             : option.palette.text().color();
         if (emptyChoice && !selected)
-            textColor = QColor(170, 170, 170);
+            textColor = AppTheme::colors(option.palette).inactiveText;
 
         const QRect textRect = option.rect.adjusted(8, 0, showDetails ? -34 : -8, 0);
         const QString text = option.fontMetrics.elidedText(index.data(Qt::DisplayRole).toString(),

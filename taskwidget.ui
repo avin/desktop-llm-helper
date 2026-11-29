@@ -81,7 +81,7 @@
        <property name="flat"><bool>true</bool></property>
        <property name="styleSheet">
         <string notr="true">QPushButton { color: #808080; border: none; border-bottom: 1px dotted #808080; padding: 0; background: transparent; }
-QPushButton:hover { color: #505050; border-bottom-color: #505050; }</string>
+QPushButton:hover { color: palette(window-text); border-bottom-color: palette(window-text); }</string>
        </property>
        <property name="text"><string>How to write prompts?</string></property>
       </widget>

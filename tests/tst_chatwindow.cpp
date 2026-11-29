@@ -1,3 +1,4 @@
+#include "apptheme.h"
 #include "chatmarkdown.h"
 #include "chatwindow.h"
 #include "fakehttpserver.h"
@@ -415,6 +416,43 @@ private slots:
         QVERIFY(!view->openLinks());
         emit view->anchorClicked(QUrl(QStringLiteral("relative/page.md")));
         QVERIFY(transcript().contains(QStringLiteral("See docs")));
+    }
+
+    void followsDarkPalette() {
+        QVERIFY(!AppTheme::isDark(AppTheme::palette(false)));
+        QVERIFY(AppTheme::isDark(AppTheme::palette(true)));
+
+        server->enqueue(FakeHttpServer::sse({sseDelta(QStringLiteral("Code:\n\n```\nint x = 1;\n```\n")),
+                                             "data: [DONE]\n\n"}));
+        ChatWindow *chat = createWindow(QStringLiteral("You are a test."), true);
+        chat->start(QStringLiteral("quoted line"));
+        QTest::keyClick(input(), Qt::Key_Return);
+        QTRY_COMPARE_WITH_TIMEOUT(server->requests.size(), 1, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!chat->isRequestInFlight(), 10000);
+
+        auto *view = chat->findChild<QTextBrowser *>("chatView");
+        const auto quoteColor = [view]() {
+            return view->document()->find(QStringLiteral("quoted line")).block().begin().fragment()
+                .charFormat().foreground().color();
+        };
+        const auto codeBackground = [view]() {
+            return view->document()->find(QStringLiteral("int x")).block().blockFormat().background().color();
+        };
+        const ThemeColors &light = AppTheme::colors(AppTheme::palette(false));
+        QCOMPARE(quoteColor(), light.mutedText);
+        QCOMPARE(codeBackground(), light.codeBackground);
+
+        const QPalette previousPalette = qApp->palette();
+        const auto restorePalette = qScopeGuard([&]() { qApp->setPalette(previousPalette); });
+        const QPalette darkPalette = AppTheme::palette(true);
+        qApp->setPalette(darkPalette);
+        const ThemeColors &dark = AppTheme::colors(darkPalette);
+        QTRY_COMPARE_WITH_TIMEOUT(view->palette().color(QPalette::Base), darkPalette.color(QPalette::Base), 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(quoteColor(), dark.mutedText, 2000);
+        QCOMPARE(codeBackground(), dark.codeBackground);
+        QVERIFY2(input()->styleSheet().contains(darkPalette.color(QPalette::Base).name()),
+                 qPrintable(input()->styleSheet()));
+        QVERIFY(transcript().contains(QStringLiteral("int x = 1;")));
     }
 };
 

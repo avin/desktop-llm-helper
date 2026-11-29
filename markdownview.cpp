@@ -1,5 +1,7 @@
 #include "markdownview.h"
 
+#include "apptheme.h"
+
 #include <QAbstractTextDocumentLayout>
 #include <QDesktopServices>
 #include <QPaintEvent>
@@ -25,10 +27,6 @@ constexpr int kWheelStep = 120;
 constexpr int kQuoteIndent = 14;
 constexpr int kQuoteBarWidth = 3;
 constexpr int kQuoteBarGap = 10; // от полосы цитаты до начала текста
-
-const char kCodeBackground[] = "#f6f8fa";
-const char kQuoteBar[] = "#8a8a8a";
-const char kQuoteText[] = "#57606a";
 
 int quoteLevel(const QTextBlock &block) {
     return block.blockFormat().intProperty(QTextFormat::BlockQuoteLevel);
@@ -57,24 +55,27 @@ QFont resolveBaseTextFont(QTextDocument *doc) {
     return doc->defaultFont();
 }
 
-const QString &markdownCss() {
-    static const QString css = QStringLiteral(
-        "body { color: #24292f; }"
-        "a { color: #0969da; text-decoration: none; }"
-        "a:hover { text-decoration: underline; }"
-        "p { margin: 8px 0; }"
-        "h1 { font-size: 20pt; border-bottom: 1px solid #d0d7de; padding-bottom: 4px; }"
-        "h2 { font-size: 16pt; border-bottom: 1px solid #d0d7de; padding-bottom: 2px; }"
-        "h3 { font-size: 14pt; }"
-        "ul, ol { margin-left: 20px; }"
-        "pre { border: 1px solid #d0d7de; padding: 8px; margin: 12px 0; }"
-        "blockquote { color: #24292f; border-left: 4px solid #9ec5fe; background-color: #f2f7ff;"
-        "  margin: 8px 0; padding: 6px 10px; border-radius: 4px; }"
-        "table { border-collapse: collapse; }"
-        "th, td { border: 1px solid #d0d7de; padding: 4px 8px; }"
-        "hr { border: 0; border-top: 1px solid #d0d7de; margin: 12px 0; }");
-    return css;
+QString markdownCss(const QPalette &palette) {
+    const ThemeColors &c = AppTheme::colors(palette);
+    return QStringLiteral(
+               "body { color: %1; }"
+               "a { color: %2; text-decoration: none; }"
+               "a:hover { text-decoration: underline; }"
+               "p { margin: 8px 0; }"
+               "h1 { font-size: 20pt; border-bottom: 1px solid %3; padding-bottom: 4px; }"
+               "h2 { font-size: 16pt; border-bottom: 1px solid %3; padding-bottom: 2px; }"
+               "h3 { font-size: 14pt; }"
+               "ul, ol { margin-left: 20px; }"
+               "pre { border: 1px solid %3; padding: 8px; margin: 12px 0; }"
+               "blockquote { color: %1; border-left: 4px solid %4; background-color: %5;"
+               "  margin: 8px 0; padding: 6px 10px; border-radius: 4px; }"
+               "table { border-collapse: collapse; }"
+               "th, td { border: 1px solid %3; padding: 4px 8px; }"
+               "hr { border: 0; border-top: 1px solid %3; margin: 12px 0; }")
+        .arg(palette.color(QPalette::Text).name(), c.link.name(), c.border.name(),
+             c.blockquoteBorder.name(), c.blockquoteBackground.name());
 }
+} // namespace
 
 class MarkdownCodeHighlighter : public QSyntaxHighlighter {
 public:
@@ -94,11 +95,15 @@ public:
                               QRegularExpression(QStringLiteral("#[^\\n]*"))}
         , blockCommentStart(QStringLiteral("/\\*"))
         , blockCommentEnd(QStringLiteral("\\*/")) {
-        keywordFormat.setForeground(QColor("#d73a49"));
         keywordFormat.setFontWeight(QFont::Bold);
-        stringFormat.setForeground(QColor("#032f62"));
-        numberFormat.setForeground(QColor("#005cc5"));
-        commentFormat.setForeground(QColor("#6a737d"));
+    }
+
+    void setColors(const ThemeColors &colors) {
+        keywordFormat.setForeground(colors.syntaxKeyword);
+        stringFormat.setForeground(colors.syntaxString);
+        numberFormat.setForeground(colors.syntaxNumber);
+        commentFormat.setForeground(colors.syntaxComment);
+        rehighlight();
     }
 
 protected:
@@ -156,7 +161,6 @@ private:
     QTextCharFormat numberFormat;
     QTextCharFormat commentFormat;
 };
-} // namespace
 
 MarkdownView::MarkdownView(QWidget *parent)
     : QTextBrowser(parent) {
@@ -175,11 +179,16 @@ MarkdownView::MarkdownView(QWidget *parent)
     baseFont.setPointSize(ChatFonts::pointSize);
     setFont(baseFont);
     document()->setDefaultFont(baseFont);
-    document()->setDefaultStyleSheet(markdownCss());
     document()->setDocumentMargin(8);
-    setStyleSheet(QStringLiteral("QTextBrowser { background-color: #ffffff; }"));
-    new MarkdownCodeHighlighter(document());
+    highlighter = new MarkdownCodeHighlighter(document());
+    applyThemeColors();
     setChatFonts(ChatFonts());
+}
+
+void MarkdownView::applyThemeColors() {
+    // Уже вставленный HTML сохраняет старые цвета: владелец перестраивает документ сам.
+    document()->setDefaultStyleSheet(markdownCss(palette()));
+    highlighter->setColors(AppTheme::colors(palette()));
 }
 
 void MarkdownView::setChatFonts(const ChatFonts &fonts) {
@@ -247,7 +256,8 @@ void MarkdownView::applyBlockStyles() {
     QTextCharFormat codeFormat;
     codeFormat.setFontFamilies({codeFamily});
     codeFormat.setFontFixedPitch(true);
-    codeFormat.setBackground(QColor(kCodeBackground));
+    const ThemeColors &colors = AppTheme::colors(palette());
+    codeFormat.setBackground(colors.codeBackground);
     const QFont baseFont = resolveBaseTextFont(doc);
     if (baseFont.pointSizeF() > 0)
         codeFormat.setFontPointSize(baseFont.pointSizeF());
@@ -255,7 +265,7 @@ void MarkdownView::applyBlockStyles() {
         codeFormat.setProperty(QTextFormat::FontPixelSize, baseFont.pixelSize());
 
     QTextCharFormat quoteFormat;
-    quoteFormat.setForeground(QColor(kQuoteText));
+    quoteFormat.setForeground(colors.mutedText);
 
     for (QTextBlock block = doc->begin(); block.isValid(); block = block.next()) {
         // Импорт Markdown отодвигает цитату на 40px без какой-либо рамки: делаем отступ
@@ -278,7 +288,7 @@ void MarkdownView::applyBlockStyles() {
         if (isCodeBlock(block)) {
             QTextCursor blockCursor(block);
             QTextBlockFormat blockFormat = block.blockFormat();
-            blockFormat.setBackground(QColor(kCodeBackground));
+            blockFormat.setBackground(colors.codeBackground);
             const QTextBlock previous = block.previous();
             const QTextBlock next = block.next();
             blockFormat.setTopMargin(!previous.isValid() || !isCodeBlock(previous) ? kCodeBlockMargin : 0.0);
@@ -301,6 +311,15 @@ void MarkdownView::applyBlockStyles() {
     }
 }
 
+void MarkdownView::changeEvent(QEvent *event) {
+    QTextBrowser::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange && highlighter) {
+        applyThemeColors();
+        applyBlockStyles();
+        viewport()->update();
+    }
+}
+
 void MarkdownView::resizeEvent(QResizeEvent *event) {
     QTextBrowser::resizeEvent(event);
     const qreal leftMargin = userMessageLeftMargin();
@@ -318,7 +337,7 @@ void MarkdownView::paintEvent(QPaintEvent *event) {
         QPainter painter(viewport());
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor("#e9eef5"));
+        painter.setBrush(AppTheme::colors(palette()).userMessageBackground);
         const QScrollBar *horizontalBar = horizontalScrollBar();
         const int scrollX = isRightToLeft() ? horizontalBar->maximum() - horizontalBar->value()
                                             : horizontalBar->value();
@@ -338,7 +357,7 @@ void MarkdownView::paintEvent(QPaintEvent *event) {
 }
 
 void MarkdownView::paintQuoteBars(QPainter &painter, const QRect &area) {
-    const QColor color(kQuoteBar);
+    const QColor color = AppTheme::colors(palette()).strongBorder;
     for (QTextBlock block = document()->begin(); block.isValid(); block = block.next()) {
         const int level = quoteLevel(block);
         if (level <= 0)

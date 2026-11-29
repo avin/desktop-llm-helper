@@ -17,6 +17,8 @@ find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
 
 # Вся логика приложения собирается в статическую библиотеку, чтобы ее могли использовать тесты.
 add_library(DesktopLLMHelperCore STATIC
+        apptheme.cpp
+        apptheme.h
         chatmarkdown.cpp
         chatmarkdown.h
         chatwindow.cpp

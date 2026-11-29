@@ -1,5 +1,7 @@
 #include "tasktabbar.h"
 
+#include "apptheme.h"
+
 #include <QColor>
 #include <QFontMetrics>
 #include <QIcon>
@@ -241,7 +243,7 @@ void TaskTabBar::drawCloseButton(QStylePainter &painter, const QStyleOptionTab &
     QRectF drawRect = QRectF(rect).adjusted(inset, inset, -inset, -inset);
     if (drawRect.width() < 2.0 || drawRect.height() < 2.0)
         return;
-    QColor color = hot ? QColor(200, 60, 60) : opt.palette.color(QPalette::WindowText);
+    QColor color = hot ? AppTheme::colors(opt.palette).danger : opt.palette.color(QPalette::WindowText);
     if (!hot)
         color.setAlphaF(0.7);
     qreal penWidth = qMax(1.4, drawRect.width() / 6.0);
