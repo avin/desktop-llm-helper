@@ -6,13 +6,13 @@
 Select text in any Windows application, press a hotkey and pick a task: the LLM response either replaces
 the selection or opens in a chat window.
 
-  <img src=".github/img/inline.gif" alt="Demo" width="547">
+  <img src=".github/img/promo.gif" alt="Demo: translate, fix grammar and explain code from any app" width="800">
 </div>
 
 ## Features
 
 - Global hotkey for the task menu, plus optional hotkeys for individual tasks
-- Ready-made task templates; `{{text}}` in a prompt marks where the selection goes
+- Ready-made task templates
 - Any OpenAI-compatible provider, with presets for popular ones and a separate model per task
 - Chat window with streaming, Markdown and follow-up questions
 
