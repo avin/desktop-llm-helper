@@ -1,9 +1,11 @@
+#include "chatmarkdown.h"
 #include "chatwindow.h"
 #include "fakehttpserver.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLabel>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
@@ -14,6 +16,7 @@
 #include <QTextBrowser>
 #include <QTextDocument>
 #include <QTextList>
+#include <QToolButton>
 #include <QtTest>
 
 namespace {
@@ -37,7 +40,8 @@ private:
     FakeHttpServer *server = nullptr;
     QPointer<ChatWindow> window;
 
-    ChatWindow *createWindow(const QString &prompt = QStringLiteral("You are a test.")) {
+    ChatWindow *createWindow(const QString &prompt = QStringLiteral("You are a test."),
+                             bool waitForQuestion = false) {
         AppSettings settings;
         settings.apiEndpoint = server->baseUrl();
         settings.apiKey = QStringLiteral("key");
@@ -45,12 +49,15 @@ private:
         TaskDefinition task;
         task.prompt = prompt;
         task.insertMode = false;
+        task.waitForQuestion = waitForQuestion;
         window = new ChatWindow(task, settings);
         return window;
     }
 
     QString transcript() const { return window->findChild<QTextBrowser *>("chatView")->toPlainText(); }
     QPlainTextEdit *input() const { return window->findChild<QPlainTextEdit *>("chatInput"); }
+    QWidget *quoteChip() const { return window->findChild<QWidget *>("quoteChip"); }
+    QPushButton *actionButton() const { return window->findChild<QPushButton *>("chatActionButton"); }
 
 private slots:
     void init() {
@@ -281,6 +288,117 @@ private slots:
         edit->clear();
         QTRY_COMPARE_WITH_TIMEOUT(edit->height(), oneLineHeight, 2000);
         QTRY_VERIFY_WITH_TIMEOUT(!edit->verticalScrollBar()->isVisible(), 2000);
+    }
+
+    void waitsForQuestionAndSendsItWithQuote() {
+        server->enqueue(FakeHttpServer::sse({sseDelta(QStringLiteral("It is a fox.")), "data: [DONE]\n\n"}));
+        ChatWindow *chat = createWindow(QStringLiteral("You are a test."), true);
+        chat->start(QStringLiteral("The quick brown fox\njumps over\nthe lazy dog\nand runs"));
+        QTest::qWait(50);
+        QVERIFY(!chat->isRequestInFlight());
+        QVERIFY(server->requests.isEmpty());
+        QVERIFY(quoteChip()->isVisible());
+        const QString preview = chat->findChild<QLabel *>("quoteLabel")->text();
+        QVERIFY2(preview.startsWith(QStringLiteral("The quick brown fox\njumps over")), qPrintable(preview));
+        QVERIFY2(!preview.contains(QStringLiteral("lazy")), qPrintable(preview));
+        QVERIFY(actionButton()->isEnabled()); // цитату можно отправить без вопроса
+
+        input()->setFocus();
+        QTest::keyClicks(input(), QStringLiteral("What animal?"));
+        QTest::keyClick(input(), Qt::Key_Return);
+        QTRY_COMPARE_WITH_TIMEOUT(server->requests.size(), 1, 5000);
+        QVERIFY(!quoteChip()->isVisible());
+        QVERIFY(input()->toPlainText().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(!chat->isRequestInFlight(), 10000);
+
+        const QJsonArray messages = sentMessages(server->requests.at(0));
+        QCOMPARE(messages.size(), 2);
+        QCOMPARE(messages.at(0).toObject().value("role").toString(), QStringLiteral("system"));
+        QCOMPARE(messages.at(1).toObject().value("content").toString(),
+                 QStringLiteral("<selected_text>\nThe quick brown fox\njumps over\nthe lazy dog\nand runs\n"
+                                "</selected_text>\n\nWhat animal?"));
+
+        const QString text = transcript();
+        QVERIFY2(text.contains(QStringLiteral("The quick brown fox")), qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral("What animal?")), qPrintable(text));
+        QVERIFY2(!text.contains(QStringLiteral("and runs")), qPrintable(text)); // превью из трех строк
+
+        // Цитата оформлена как цитата: небольшой отступ под полосу слева и приглушенный текст.
+        const QTextDocument *doc = chat->findChild<QTextBrowser *>("chatView")->document();
+        const QTextBlock quoteBlock = doc->find(QStringLiteral("The quick brown fox")).block();
+        QVERIFY(quoteBlock.isValid());
+        QCOMPARE(quoteBlock.blockFormat().intProperty(QTextFormat::BlockQuoteLevel), 1);
+        QVERIFY(quoteBlock.blockFormat().leftMargin() < 20);
+        QCOMPARE(quoteBlock.begin().fragment().charFormat().foreground().color(), QColor("#57606a"));
+        QCOMPARE(quoteBlock.next().blockFormat().topMargin(), 0.0); // строки цитаты без промежутков
+        QVERIFY2(text.indexOf(QStringLiteral("What animal?")) < text.indexOf(QStringLiteral("It is a fox.")),
+                 qPrintable(text));
+    }
+
+    void emptyQuestionSendsQuoteLikeRegularTask() {
+        server->enqueue(FakeHttpServer::sse({sseDelta(QStringLiteral("ok")), "data: [DONE]\n\n"}));
+        ChatWindow *chat = createWindow(QStringLiteral("Explain."), true);
+        chat->start(QStringLiteral("selected text"));
+        QTest::keyClick(input(), Qt::Key_Return);
+        QTRY_COMPARE_WITH_TIMEOUT(server->requests.size(), 1, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!chat->isRequestInFlight(), 10000);
+        const QJsonArray messages = sentMessages(server->requests.at(0));
+        QCOMPARE(messages.size(), 2);
+        QCOMPARE(messages.at(1).toObject().value("content").toString(), QStringLiteral("selected text"));
+
+        // После первого запроса пустой Enter больше ничего не отправляет.
+        QVERIFY(!actionButton()->isEnabled());
+        QTest::keyClick(input(), Qt::Key_Return);
+        QTest::qWait(50);
+        QCOMPARE(server->requests.size(), 1);
+    }
+
+    void removedQuoteIsNotSent() {
+        server->enqueue(FakeHttpServer::sse({sseDelta(QStringLiteral("ok")), "data: [DONE]\n\n"}));
+        ChatWindow *chat = createWindow(QStringLiteral("Explain."), true);
+        chat->start(QStringLiteral("secret selection"));
+        chat->findChild<QToolButton *>("quoteRemoveButton")->click();
+        QVERIFY(!quoteChip()->isVisible());
+        QVERIFY(!actionButton()->isEnabled());
+        QTest::keyClick(input(), Qt::Key_Return);
+        QTest::qWait(50);
+        QVERIFY(server->requests.isEmpty());
+
+        input()->setPlainText(QStringLiteral("Just a question"));
+        QTest::keyClick(input(), Qt::Key_Return);
+        QTRY_COMPARE_WITH_TIMEOUT(server->requests.size(), 1, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!chat->isRequestInFlight(), 10000);
+        const QJsonArray messages = sentMessages(server->requests.at(0));
+        QCOMPARE(messages.size(), 2);
+        QCOMPARE(messages.at(1).toObject().value("content").toString(), QStringLiteral("Just a question"));
+        QVERIFY(!transcript().contains(QStringLiteral("secret")));
+    }
+
+    void withoutSelectionOpensEmptyChat() {
+        ChatWindow *chat = createWindow(QStringLiteral("Explain."), true);
+        chat->start(QString());
+        QVERIFY(chat->isVisible());
+        QVERIFY(!quoteChip()->isVisible());
+        QVERIFY(!actionButton()->isEnabled());
+        QVERIFY(server->requests.isEmpty());
+    }
+
+    void quoteClickExpandsFullText() {
+        ChatWindow *chat = createWindow(QStringLiteral("Explain."), true);
+        chat->start(QStringLiteral("one\ntwo\nthree"));
+        auto *label = chat->findChild<QLabel *>("quoteLabel");
+        QTRY_VERIFY_WITH_TIMEOUT(label->isVisible(), 2000);
+        QVERIFY(!label->text().contains(QStringLiteral("three")));
+        QTest::mouseClick(label, Qt::LeftButton);
+        QCOMPARE(label->text(), QStringLiteral("one\ntwo\nthree"));
+        QTest::mouseClick(label, Qt::LeftButton);
+        QVERIFY(!label->text().contains(QStringLiteral("three")));
+    }
+
+    void quotePreviewEscapesMarkdown() {
+        QCOMPARE(ChatMarkdown::formatQuotePreview(QStringLiteral("  *a*  \n\n# b\nc"), 2, 100),
+                 QStringLiteral("> \\*a\\*  \n> \\# b..."));
+        QCOMPARE(ChatMarkdown::formatQuotePreview(QStringLiteral("abcdef"), 3, 3), QStringLiteral("> abc..."));
     }
 
     void linksDoNotReplaceTheTranscript() {

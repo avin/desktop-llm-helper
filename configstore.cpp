@@ -80,6 +80,7 @@ TaskDefinition taskFromJson(const QJsonObject &obj) {
     task.hotkey = obj.value("hotkey").toString();
     task.showInMenu = obj.value("showInMenu").toBool(true);
     task.insertMode = obj.value("insert").toBool(true);
+    task.waitForQuestion = obj.value("waitForQuestion").toBool(false);
     const TaskDefinition defaults;
     const int maxTokens = obj.value("maxTokens").toInt(defaults.maxTokens);
     task.maxTokens = maxTokens > 0 ? maxTokens : defaults.maxTokens;
@@ -99,6 +100,7 @@ QJsonObject taskToJson(const TaskDefinition &task) {
         {"prompt", task.prompt},
         {"showInMenu", task.showInMenu},
         {"insert", task.insertMode},
+        {"waitForQuestion", task.waitForQuestion},
         {"maxTokens", task.maxTokens},
         {"temperature", task.temperature},
         {"responseWidth", task.responseWidth},

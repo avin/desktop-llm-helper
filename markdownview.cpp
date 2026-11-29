@@ -22,8 +22,17 @@ constexpr int kUserMessageFrame = QTextFormat::UserProperty;
 constexpr qreal kUserMessageSpacing = 8;
 constexpr qreal kCodeBlockMargin = 8.0;
 constexpr int kWheelStep = 120;
+constexpr int kQuoteIndent = 14;
+constexpr int kQuoteBarWidth = 3;
+constexpr int kQuoteBarGap = 10; // от полосы цитаты до начала текста
 
 const char kCodeBackground[] = "#f6f8fa";
+const char kQuoteBar[] = "#8a8a8a";
+const char kQuoteText[] = "#57606a";
+
+int quoteLevel(const QTextBlock &block) {
+    return block.blockFormat().intProperty(QTextFormat::BlockQuoteLevel);
+}
 
 bool isCodeBlock(const QTextBlock &block) {
     const QTextBlockFormat format = block.blockFormat();
@@ -180,7 +189,7 @@ void MarkdownView::setChatFonts(const ChatFonts &fonts) {
     setFont(messageFont);
     document()->setDefaultFont(messageFont);
     codeFamily = fonts.codeFamily;
-    applyCodeStyles();
+    applyBlockStyles();
 }
 
 void MarkdownView::setZoomSteps(int steps) {
@@ -193,7 +202,7 @@ void MarkdownView::setZoomSteps(int steps) {
     else
         zoomOut(-delta);
     zoom = clamped;
-    applyCodeStyles();
+    applyBlockStyles();
 }
 
 void MarkdownView::insertUserMessage(QTextCursor &cursor, const QString &markdown) {
@@ -233,7 +242,7 @@ void MarkdownView::insertMarkdownBlock(QTextCursor &cursor, const QString &markd
     }
 }
 
-void MarkdownView::applyCodeStyles() {
+void MarkdownView::applyBlockStyles() {
     QTextDocument *doc = document();
     QTextCharFormat codeFormat;
     codeFormat.setFontFamilies({codeFamily});
@@ -245,7 +254,27 @@ void MarkdownView::applyCodeStyles() {
     else if (baseFont.pixelSize() > 0)
         codeFormat.setProperty(QTextFormat::FontPixelSize, baseFont.pixelSize());
 
+    QTextCharFormat quoteFormat;
+    quoteFormat.setForeground(QColor(kQuoteText));
+
     for (QTextBlock block = doc->begin(); block.isValid(); block = block.next()) {
+        // Импорт Markdown отодвигает цитату на 40px без какой-либо рамки: делаем отступ
+        // поменьше, а полосу слева рисует paintEvent.
+        if (const int level = quoteLevel(block); level > 0) {
+            QTextCursor quoteCursor(block);
+            QTextBlockFormat quoteBlockFormat = block.blockFormat();
+            quoteBlockFormat.setLeftMargin(kQuoteIndent * level);
+            quoteBlockFormat.setRightMargin(0);
+            // Соседние строки цитаты идут без абзацных промежутков, как обычный текст.
+            if (quoteLevel(block.previous()) > 0)
+                quoteBlockFormat.setTopMargin(0);
+            if (quoteLevel(block.next()) > 0)
+                quoteBlockFormat.setBottomMargin(0);
+            quoteCursor.setBlockFormat(quoteBlockFormat);
+            quoteCursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+            quoteCursor.mergeCharFormat(quoteFormat);
+        }
+
         if (isCodeBlock(block)) {
             QTextCursor blockCursor(block);
             QTextBlockFormat blockFormat = block.blockFormat();
@@ -303,8 +332,34 @@ void MarkdownView::paintEvent(QPaintEvent *event) {
             if (rect.intersects(event->rect()))
                 painter.drawRoundedRect(rect, 12, 12);
         }
+        paintQuoteBars(painter, event->rect());
     }
     QTextBrowser::paintEvent(event);
+}
+
+void MarkdownView::paintQuoteBars(QPainter &painter, const QRect &area) {
+    const QColor color(kQuoteBar);
+    for (QTextBlock block = document()->begin(); block.isValid(); block = block.next()) {
+        const int level = quoteLevel(block);
+        if (level <= 0)
+            continue;
+        // Координаты текста берутся у курсора: они уже учитывают отступы, рамки и прокрутку.
+        const QRect first = cursorRect(QTextCursor(block));
+        QTextCursor endCursor(block);
+        endCursor.movePosition(QTextCursor::EndOfBlock);
+        int bottom = cursorRect(endCursor).bottom() + 1;
+        // Строки одной цитаты соединяются сплошной полосой: целые координаты без сглаживания
+        // стыкуются без просветов.
+        const QTextBlock next = block.next();
+        if (next.isValid() && quoteLevel(next) >= level)
+            bottom = cursorRect(QTextCursor(next)).top();
+        for (int i = 0; i < level; ++i) {
+            const int x = first.left() - kQuoteBarGap - kQuoteIndent * (level - 1 - i);
+            const QRect bar(x, first.top(), kQuoteBarWidth, bottom - first.top());
+            if (bar.intersects(area))
+                painter.fillRect(bar, color);
+        }
+    }
 }
 
 void MarkdownView::wheelEvent(QWheelEvent *event) {

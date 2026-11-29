@@ -191,6 +191,16 @@ QPushButton:hover { color: #505050; border-bottom-color: #505050; }</string>
        </property>
       </widget>
      </item>
+     <item>
+      <widget class="QCheckBox" name="checkBoxWaitForQuestion">
+       <property name="text">
+        <string>Let me add a question before sending</string>
+       </property>
+       <property name="toolTip">
+        <string>Open the window with the selected text quoted above the input field and send it only after you type your question and press Enter</string>
+       </property>
+      </widget>
+     </item>
     </layout>
    </item>
   </layout>

@@ -147,7 +147,9 @@ void TaskWindow::runTask(int taskIndex) {
     if (!self)
         return;
 
-    if (selectedText.isEmpty()) {
+    // Задача с вопросом пользователя открывает окно и без выделения: получается обычный чат.
+    const bool waitsForQuestion = !task.insertMode && task.waitForQuestion;
+    if (selectedText.isEmpty() && !waitsForQuestion) {
         close();
         return;
     }

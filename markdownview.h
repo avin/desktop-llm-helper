@@ -5,6 +5,7 @@
 
 #include "configstore.h"
 
+class QPainter;
 class QTextCursor;
 
 // Просмотр ответа модели: Markdown, подсветка кода, "пузыри" сообщений пользователя, масштаб.
@@ -24,7 +25,8 @@ public:
     void insertUserMessage(QTextCursor &cursor, const QString &markdown);
     // Вставляет Markdown с нового абзаца, сохраняя формат первого блока.
     void insertMarkdownBlock(QTextCursor &cursor, const QString &markdown);
-    void applyCodeStyles();
+    // Оформление, которого нет в Markdown-импорте Qt: блоки кода и цитаты. Вызывать после вставки.
+    void applyBlockStyles();
 
 signals:
     void zoomStepsChanged(int steps);
@@ -36,6 +38,7 @@ protected:
 
 private:
     qreal userMessageLeftMargin() const;
+    void paintQuoteBars(QPainter &painter, const QRect &area);
 
     QString codeFamily;
     int zoom = 0;

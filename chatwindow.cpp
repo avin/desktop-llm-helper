@@ -9,15 +9,19 @@
 #include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QLabel>
+#include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextLayout>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 namespace {
@@ -26,6 +30,10 @@ constexpr int kReplyIndicatorIntervalMs = 500;
 constexpr int kMaxInputLines = 5;
 constexpr int kDefaultWidth = 600;
 constexpr int kDefaultHeight = 320;
+constexpr int kQuoteCollapsedLines = 2;
+constexpr int kQuoteExpandedMaxLines = 10;
+constexpr int kQuoteHistoryLines = 3;
+constexpr int kQuoteHistoryLineChars = 120;
 
 const QString kSendGlyph = QStringLiteral("➜");
 const QString kStopGlyph = QStringLiteral("■");
@@ -127,15 +135,123 @@ void ChatWindow::buildUi() {
             sendFollowUpMessage();
     });
     inputLayout->addWidget(actionButton, 0);
+
+    buildQuoteChip();
+    layout->addWidget(quoteChip, 0);
     layout->addWidget(inputRow, 0);
 
     updateInputHeight();
     updateActionButton();
 }
 
+void ChatWindow::buildQuoteChip() {
+    // Цитата выделения над полем ввода: пользователь дописывает к ней вопрос и отправляет.
+    quoteChip = new QFrame(this);
+    quoteChip->setObjectName(QStringLiteral("quoteChip"));
+    quoteChip->setStyleSheet(QStringLiteral(
+        "QFrame#quoteChip { background-color: #f3f4f6; border-left: 3px solid #8a8a8a; }"));
+    auto *chipLayout = new QHBoxLayout(quoteChip);
+    chipLayout->setContentsMargins(8, 4, 2, 4);
+    chipLayout->setSpacing(4);
+
+    quoteScroll = new QScrollArea(quoteChip);
+    quoteScroll->setFrameShape(QFrame::NoFrame);
+    quoteScroll->setWidgetResizable(true);
+    quoteScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    quoteScroll->setStyleSheet(
+        QStringLiteral("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"));
+
+    quoteLabel = new QLabel(quoteScroll);
+    quoteLabel->setObjectName(QStringLiteral("quoteLabel"));
+    quoteLabel->setTextFormat(Qt::PlainText);
+    quoteLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    quoteLabel->setStyleSheet(QStringLiteral("QLabel { color: #57606a; }"));
+    quoteLabel->setCursor(Qt::PointingHandCursor);
+    quoteLabel->installEventFilter(this);
+    quoteScroll->setWidget(quoteLabel);
+    chipLayout->addWidget(quoteScroll, 1);
+
+    auto *removeButton = new QToolButton(quoteChip);
+    removeButton->setObjectName(QStringLiteral("quoteRemoveButton"));
+    removeButton->setText(QStringLiteral("✕"));
+    removeButton->setToolTip(tr("Remove quote"));
+    removeButton->setAutoRaise(true);
+    removeButton->setFocusPolicy(Qt::NoFocus);
+    connect(removeButton, &QToolButton::clicked, this, &ChatWindow::removeQuote);
+    chipLayout->addWidget(removeButton, 0, Qt::AlignTop);
+
+    quoteChip->hide();
+}
+
+void ChatWindow::setQuote(const QString &text) {
+    quoteText = text.trimmed().isEmpty() ? QString() : text;
+    quoteExpanded = false;
+    quoteChip->setVisible(!quoteText.isEmpty());
+    updateQuoteView();
+    updateInputPlaceholder();
+    updateActionButton();
+}
+
+void ChatWindow::removeQuote() {
+    setQuote(QString());
+    input->setFocus(Qt::OtherFocusReason);
+}
+
+void ChatWindow::toggleQuoteExpanded() {
+    quoteExpanded = !quoteExpanded;
+    updateQuoteView();
+}
+
+void ChatWindow::updateQuoteView() {
+    if (quoteText.isEmpty())
+        return;
+    const QFontMetrics metrics(quoteLabel->font());
+    const int lineHeight = metrics.lineSpacing();
+    const int width = qMax(50, quoteScroll->viewport()->width());
+
+    if (quoteExpanded) {
+        quoteLabel->setWordWrap(true);
+        quoteLabel->setText(quoteText);
+        quoteLabel->setToolTip(tr("Click to collapse"));
+        quoteScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        const int fullHeight = quoteLabel->heightForWidth(width);
+        quoteScroll->setFixedHeight(qMin(fullHeight, lineHeight * kQuoteExpandedMaxLines));
+        return;
+    }
+
+    // Свернутая цитата: первые строки, каждая обрезана по ширине с многоточием.
+    bool truncated = false;
+    QStringList lines = ChatMarkdown::quoteLines(quoteText, kQuoteCollapsedLines, &truncated);
+    for (int i = 0; i < lines.size(); ++i) {
+        QString line = lines.at(i);
+        if (truncated && i == lines.size() - 1)
+            line += QStringLiteral(" ...");
+        lines[i] = metrics.elidedText(line, Qt::ElideRight, width);
+    }
+    quoteLabel->setWordWrap(false);
+    quoteLabel->setText(lines.join(QLatin1Char('\n')));
+    quoteLabel->setToolTip(tr("Click to show the full text"));
+    quoteScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    quoteScroll->verticalScrollBar()->setValue(0);
+    quoteScroll->setFixedHeight(lineHeight * qMax(1, int(lines.size())) + 2);
+}
+
+void ChatWindow::updateInputPlaceholder() {
+    if (!waitingForQuestion)
+        input->setPlaceholderText(tr("Type a follow-up message"));
+    else if (quoteText.isEmpty())
+        input->setPlaceholderText(tr("Type a message"));
+    else
+        input->setPlaceholderText(tr("Ask about the quoted text, or press Enter to send it as is"));
+}
+
 void ChatWindow::start(const QString &selectedText) {
     transcript.clear();
-    history = LlmApi::buildInitialMessages(task.prompt, selectedText, settings.maxChars);
+    waitingForQuestion = task.waitForQuestion;
+    if (waitingForQuestion)
+        setQuote(LlmApi::applyCharLimit(selectedText, settings.maxChars));
+    else
+        history = LlmApi::buildInitialMessages(task.prompt, selectedText, settings.maxChars);
 
     show();
     // Размер рамки окна известен только после показа.
@@ -143,6 +259,11 @@ void ChatWindow::start(const QString &selectedText) {
     raise();
     activateWindow();
     input->setFocus(Qt::OtherFocusReason);
+    if (waitingForQuestion) {
+        // Ширина области цитаты известна только после компоновки показанного окна.
+        QTimer::singleShot(0, this, &ChatWindow::updateQuoteView);
+        return;
+    }
     sendRequest();
 }
 
@@ -155,6 +276,10 @@ void ChatWindow::sendFollowUpMessage() {
     if (requestInFlight)
         return;
     const QString text = input->toPlainText().trimmed();
+    if (waitingForQuestion) {
+        sendFirstQuestion(text);
+        return;
+    }
     if (text.isEmpty())
         return;
 
@@ -162,6 +287,19 @@ void ChatWindow::sendFollowUpMessage() {
     history.append({QStringLiteral("user"), limited});
     transcript.append({Entry::Kind::User, limited});
     input->clear();
+    sendRequest();
+}
+
+void ChatWindow::sendFirstQuestion(const QString &question) {
+    if (question.isEmpty() && quoteText.isEmpty())
+        return;
+    history = LlmApi::buildQuestionMessages(task.prompt, quoteText, question, settings.maxChars);
+    transcript.append({Entry::Kind::User, LlmApi::applyCharLimit(question, settings.maxChars), quoteText});
+    waitingForQuestion = false;
+    quoteText.clear();
+    quoteChip->hide();
+    input->clear();
+    updateInputPlaceholder();
     sendRequest();
 }
 
@@ -237,7 +375,9 @@ void ChatWindow::updateActionButton() {
     }
     actionButton->setText(kSendGlyph);
     actionButton->setToolTip(tr("Send (Enter)"));
-    actionButton->setEnabled(!input->toPlainText().trimmed().isEmpty());
+    // Пока окно ждет вопроса, Enter без текста отправляет одну цитату, как обычная задача.
+    const bool canSendQuote = waitingForQuestion && !quoteText.isEmpty();
+    actionButton->setEnabled(canSendQuote || !input->toPlainText().trimmed().isEmpty());
 }
 
 void ChatWindow::updateInputHeight() {
@@ -283,9 +423,16 @@ void ChatWindow::render() {
     cursor.beginEditBlock();
     for (const Entry &entry : transcript) {
         switch (entry.kind) {
-        case Entry::Kind::User:
-            view->insertUserMessage(cursor, ChatMarkdown::formatUserMessage(entry.text));
+        case Entry::Kind::User: {
+            QStringList parts;
+            if (!entry.quote.isEmpty())
+                parts.append(ChatMarkdown::formatQuotePreview(entry.quote, kQuoteHistoryLines,
+                                                              kQuoteHistoryLineChars));
+            if (!entry.text.isEmpty())
+                parts.append(ChatMarkdown::formatUserMessage(entry.text));
+            view->insertUserMessage(cursor, parts.join(QLatin1String("\n\n")));
             break;
+        }
         case Entry::Kind::Assistant:
             view->insertMarkdownBlock(cursor, entry.text);
             break;
@@ -312,7 +459,7 @@ void ChatWindow::render() {
     if (!pending.isEmpty())
         view->insertMarkdownBlock(cursor, pending);
     cursor.endEditBlock();
-    view->applyCodeStyles();
+    view->applyBlockStyles();
 
     QTextCursor anchor(doc);
     anchor.setPosition(qBound(0, scrollAnchorPosition, doc->characterCount() - 1));
@@ -356,6 +503,11 @@ bool ChatWindow::eventFilter(QObject *watched, QEvent *event) {
                              || event->type() == QEvent::FontChange)) {
         QTimer::singleShot(0, this, &ChatWindow::updateInputHeight);
     }
+    if (watched == quoteLabel && event->type() == QEvent::MouseButtonRelease
+        && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
+        toggleQuoteExpanded();
+        return true;
+    }
     if (watched == input && event->type() == QEvent::KeyPress) {
         auto *keyEvent = static_cast<QKeyEvent *>(event);
         const bool isEnter = keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter;
@@ -382,6 +534,8 @@ void ChatWindow::keyPressEvent(QKeyEvent *event) {
 
 void ChatWindow::resizeEvent(QResizeEvent *event) {
     QWidget::resizeEvent(event);
+    if (quoteChip->isVisible())
+        QTimer::singleShot(0, this, &ChatWindow::updateQuoteView);
     if (isVisible())
         emit responsePrefsChanged(event->size(), view->zoomSteps());
 }

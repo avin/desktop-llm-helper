@@ -36,6 +36,11 @@ QString resolveModelName(const TaskDefinition &task, const AppSettings &settings
 // допускаются), выделенный текст подставляется в нее и все уходит одним сообщением user.
 // Иначе инструкция идет системным сообщением, а текст - отдельным сообщением user.
 QList<ChatMessage> buildInitialMessages(const QString &prompt, const QString &selectedText, int maxChars);
+// Первые сообщения задачи, которая ждет вопроса пользователя. Пустой вопрос дает то же, что
+// buildInitialMessages. Иначе вопрос дописывается к сообщению user: после подставленной
+// инструкции или после выделенного текста, обернутого в теги <selected_text>.
+QList<ChatMessage> buildQuestionMessages(const QString &prompt, const QString &selectedText,
+                                         const QString &question, int maxChars);
 QJsonObject buildChatRequestBody(const QList<ChatMessage> &messages,
                                  const TaskDefinition &task,
                                  const AppSettings &settings,

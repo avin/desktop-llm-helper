@@ -10,8 +10,11 @@
 #include "llmrequest.h"
 
 class MarkdownView;
+class QFrame;
+class QLabel;
 class QPlainTextEdit;
 class QPushButton;
+class QScrollArea;
 class QTimer;
 
 // Окно ответа задачи в режиме "Show Answer in Window": потоковый ответ и продолжение диалога.
@@ -38,12 +41,23 @@ protected:
 private:
     struct Entry {
         enum class Kind { User, Assistant, Notice, Error };
+        Entry(Kind entryKind, const QString &entryText, const QString &entryQuote = QString())
+            : kind(entryKind), text(entryText), quote(entryQuote) {}
+
         Kind kind;
         QString text;
+        QString quote; // цитата выделения перед первым вопросом пользователя
     };
 
     void buildUi();
+    void buildQuoteChip();
+    void setQuote(const QString &text);
+    void removeQuote();
+    void toggleQuoteExpanded();
+    void updateQuoteView();
+    void updateInputPlaceholder();
     void sendFollowUpMessage();
+    void sendFirstQuestion(const QString &question);
     void sendRequest();
     void cancelRequest();
     void handleTextReceived(const QString &delta);
@@ -63,12 +77,18 @@ private:
     MarkdownView *view = nullptr;
     QPlainTextEdit *input = nullptr;
     QPushButton *actionButton = nullptr;
+    QFrame *quoteChip = nullptr;
+    QScrollArea *quoteScroll = nullptr;
+    QLabel *quoteLabel = nullptr;
     QTimer *renderTimer;
     QTimer *replyIndicatorTimer;
 
     QList<LlmApi::ChatMessage> history;
     QList<Entry> transcript;
     QString pendingText;
+    QString quoteText;
+    bool waitingForQuestion = false;
+    bool quoteExpanded = false;
     int replyDotCount = 3;
     bool requestInFlight = false;
     bool replyIndicatorVisible = false;

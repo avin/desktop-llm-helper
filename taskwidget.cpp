@@ -34,6 +34,10 @@ TaskWidget::TaskWidget(QWidget *parent)
     connect(ui->pushButtonClearHotkey, &QToolButton::clicked, ui->lineEditTaskHotkey, &QLineEdit::clear);
     connect(ui->radioInsert, &QRadioButton::toggled, this, &TaskWidget::configChanged);
     connect(ui->radioWindow, &QRadioButton::toggled, this, &TaskWidget::configChanged);
+    // Вопрос перед отправкой возможен только в окне, поэтому в режиме вставки галка не показывается.
+    ui->checkBoxWaitForQuestion->setVisible(ui->radioWindow->isChecked());
+    connect(ui->radioWindow, &QRadioButton::toggled, ui->checkBoxWaitForQuestion, &QCheckBox::setVisible);
+    connect(ui->checkBoxWaitForQuestion, &QCheckBox::toggled, this, &TaskWidget::configChanged);
 
     connect(ui->spinBoxMaxTokens, QOverload<int>::of(&QSpinBox::valueChanged),
             this, &TaskWidget::configChanged);
@@ -197,6 +201,7 @@ TaskDefinition TaskWidget::toDefinition() const {
     def.hotkey = ui->lineEditTaskHotkey->text();
     def.showInMenu = ui->checkBoxShowInMenu->isChecked();
     def.insertMode = insertMode();
+    def.waitForQuestion = ui->checkBoxWaitForQuestion->isChecked();
     def.maxTokens = maxTokens();
     def.temperature = temperature();
     def.responseWidth = responseWidth;
@@ -213,6 +218,7 @@ void TaskWidget::applyDefinition(const TaskDefinition &definition) {
     ui->lineEditTaskHotkey->setText(definition.hotkey);
     ui->checkBoxShowInMenu->setChecked(definition.showInMenu);
     setInsertMode(definition.insertMode);
+    ui->checkBoxWaitForQuestion->setChecked(definition.waitForQuestion);
     setMaxTokens(definition.maxTokens);
     setTemperature(definition.temperature);
     responseWidth = definition.responseWidth;

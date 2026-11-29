@@ -38,6 +38,7 @@ private slots:
         task.hotkey = QStringLiteral("Ctrl+Alt+T");
         task.showInMenu = false;
         task.insertMode = false;
+        task.waitForQuestion = true;
         task.maxTokens = 1234;
         task.temperature = 1.5;
         task.responseWidth = 800;
@@ -67,6 +68,7 @@ private slots:
         QCOMPARE(first.hotkey, task.hotkey);
         QCOMPARE(first.showInMenu, task.showInMenu);
         QCOMPARE(first.insertMode, task.insertMode);
+        QCOMPARE(first.waitForQuestion, task.waitForQuestion);
         QCOMPARE(first.maxTokens, task.maxTokens);
         QCOMPARE(first.temperature, task.temperature);
         QCOMPARE(first.responseWidth, task.responseWidth);
@@ -106,6 +108,7 @@ private slots:
         QCOMPARE(loaded.modelParameters, (QJsonObject{{"verbosity", "low"}}));
         QVERIFY(loaded.showInMenu);
         QVERIFY(loaded.insertMode);
+        QVERIFY(!loaded.waitForQuestion);
     }
 
     void apiKeyIsEncryptedInConfigButPlainInExport() {

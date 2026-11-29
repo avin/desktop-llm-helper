@@ -210,6 +210,45 @@ private slots:
         QCOMPARE(messages.at(0).content, text + QStringLiteral("!"));
     }
 
+    void questionMessagesWrapSelectedTextAndAppendQuestion() {
+        const QList<ChatMessage> messages = buildQuestionMessages(
+            QStringLiteral("Be brief."), QStringLiteral("abcdef"), QStringLiteral("  What is it?  "), 3);
+        QCOMPARE(messages.size(), 2);
+        QCOMPARE(messages.at(0).role, QStringLiteral("system"));
+        QCOMPARE(messages.at(0).content, QStringLiteral("Be brief."));
+        QCOMPARE(messages.at(1).role, QStringLiteral("user"));
+        QCOMPARE(messages.at(1).content, QStringLiteral("<selected_text>\nabc\n</selected_text>\n\nWha"));
+
+        // Подстановка за один проход: %2 из выделения не заменяется вопросом.
+        const QList<ChatMessage> literal = buildQuestionMessages(QString(), QStringLiteral("%2 %1"),
+                                                                 QStringLiteral("q"), 0);
+        QCOMPARE(literal.size(), 1);
+        QCOMPARE(literal.at(0).content, QStringLiteral("<selected_text>\n%2 %1\n</selected_text>\n\nq"));
+    }
+
+    void questionMessagesWithoutQuestionMatchInitialMessages() {
+        const QList<ChatMessage> messages = buildQuestionMessages(QStringLiteral("Explain."),
+                                                                  QStringLiteral("text"), QStringLiteral(" "), 0);
+        QCOMPARE(messages.size(), 2);
+        QCOMPARE(messages.at(1).content, QStringLiteral("text"));
+    }
+
+    void questionMessagesWithoutSelectionSendOnlyQuestion() {
+        const QList<ChatMessage> messages = buildQuestionMessages(QStringLiteral("Explain."), QString(),
+                                                                  QStringLiteral("Hi"), 0);
+        QCOMPARE(messages.size(), 2);
+        QCOMPARE(messages.at(1).role, QStringLiteral("user"));
+        QCOMPARE(messages.at(1).content, QStringLiteral("Hi"));
+    }
+
+    void questionMessagesAppendQuestionAfterPlaceholderPrompt() {
+        const QList<ChatMessage> messages = buildQuestionMessages(
+            QStringLiteral("Review: {{text}}"), QStringLiteral("code"), QStringLiteral("Any race?"), 0);
+        QCOMPARE(messages.size(), 1);
+        QCOMPARE(messages.at(0).role, QStringLiteral("user"));
+        QCOMPARE(messages.at(0).content, QStringLiteral("Review: code\n\nAny race?"));
+    }
+
     void resolveModelNameTreatsDefaultLabelAsEmpty() {
         TaskDefinition task;
         task.modelName = QStringLiteral("Default");

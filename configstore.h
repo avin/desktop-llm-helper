@@ -34,6 +34,8 @@ struct TaskDefinition {
     QString hotkey;
     bool showInMenu = true;
     bool insertMode = true;
+    // Только для режима окна: окно открывается с цитатой выделения и ждет вопроса пользователя.
+    bool waitForQuestion = false;
     int maxTokens = 2000;
     double temperature = 0.5;
     int responseWidth = 600;

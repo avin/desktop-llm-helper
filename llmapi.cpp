@@ -225,6 +225,26 @@ QList<ChatMessage> buildInitialMessages(const QString &prompt, const QString &se
     return messages;
 }
 
+QList<ChatMessage> buildQuestionMessages(const QString &prompt, const QString &selectedText,
+                                         const QString &question, int maxChars) {
+    QList<ChatMessage> messages = buildInitialMessages(prompt, selectedText, maxChars);
+    const QString trimmedQuestion = question.trimmed();
+    if (trimmedQuestion.isEmpty())
+        return messages;
+
+    const QString limitedQuestion = applyCharLimit(trimmedQuestion, maxChars);
+    QString &content = messages.last().content;
+    if (textPlaceholderPattern().match(prompt).hasMatch()) {
+        content += QStringLiteral("\n\n") + limitedQuestion;
+    } else if (content.isEmpty()) {
+        content = limitedQuestion;
+    } else {
+        // Многоаргументный arg() подставляет за один проход: %2 из выделения не раскроется.
+        content = QStringLiteral("<selected_text>\n%1\n</selected_text>\n\n%2").arg(content, limitedQuestion);
+    }
+    return messages;
+}
+
 QJsonObject buildChatRequestBody(const QList<ChatMessage> &messages,
                                  const TaskDefinition &task,
                                  const AppSettings &settings,
