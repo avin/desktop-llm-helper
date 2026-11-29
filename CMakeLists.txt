@@ -45,6 +45,8 @@ add_library(DesktopLLMHelperCore STATIC
         modelselectbox.h
         modelsetupwidget.cpp
         modelsetupwidget.h
+        providertemplates.cpp
+        providertemplates.h
         providerswidget.cpp
         providerswidget.h
         screenutils.h

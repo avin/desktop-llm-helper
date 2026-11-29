@@ -11,6 +11,7 @@
 class QLineEdit;
 class QListWidget;
 class QPushButton;
+class QToolButton;
 
 // Вкладка провайдеров: список слева, параметры подключения выбранного провайдера справа.
 class ProvidersWidget : public QWidget {
@@ -34,7 +35,7 @@ signals:
 
 private:
     QListWidget *listWidget;
-    QPushButton *addButton;
+    QToolButton *addButton;
     QPushButton *removeButton;
     QLineEdit *nameEdit;
     QLineEdit *endpointEdit;
@@ -48,7 +49,8 @@ private:
     int currentRow() const;
     void showCurrent();
     void editCurrent(const std::function<void(ProviderDefinition &)> &edit);
-    void addProvider();
+    // Добавляет провайдера с новым id и уникальным именем и выбирает его.
+    void addProvider(ProviderDefinition provider);
     void finishNameEdit();
     QString uniqueName(const QString &base, int exceptRow) const;
 };

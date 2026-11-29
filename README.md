@@ -52,7 +52,7 @@ directly back into your workflow or displayed in an interactive chat dialog.
 
    ![Tray icon in the system tray](.github/img/icon-small.png)
 
-2. On the **Providers** tab, add your LLM providers (API base URL, API key, proxy). On **General Settings**, choose the default provider and model and the hotkey. Settings are saved automatically.
+2. On the **Providers** tab, add your LLM providers (API base URL, API key, proxy); the arrow next to **Add** offers presets for popular providers. On **General Settings**, choose the default provider and model and the hotkey. Settings are saved automatically.
 
    ![Main settings window](.github/img/main.png)
 

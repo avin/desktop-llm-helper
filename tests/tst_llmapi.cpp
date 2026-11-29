@@ -1,8 +1,10 @@
 #include "chatmarkdown.h"
 #include "llmapi.h"
+#include "providertemplates.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QSet>
 #include <QtTest>
 
 using namespace LlmApi;
@@ -96,6 +98,24 @@ private slots:
     void authorizationHeader() {
         QCOMPARE(LlmApi::authorizationHeader(QStringLiteral(" sk-1 \n")), QByteArray("Bearer sk-1"));
         QVERIFY(LlmApi::authorizationHeader(QStringLiteral("   ")).isEmpty());
+    }
+
+    void providerTemplatesAreUsable() {
+        QSet<QString> names;
+        bool seenLocal = false;
+        for (const ProviderTemplate &preset : providerTemplates()) {
+            QVERIFY(!preset.name.trimmed().isEmpty());
+            QVERIFY2(!names.contains(preset.name.toLower()), qPrintable(preset.name));
+            names.insert(preset.name.toLower());
+            // Локальные шаблоны идут последними: меню отделяет их одним разделителем.
+            QVERIFY2(preset.local || !seenLocal, qPrintable(preset.name));
+            seenLocal = seenLocal || preset.local;
+            const QUrl chat = LlmApi::buildApiUrl(preset.apiEndpoint, QStringLiteral("chat/completions"));
+            QVERIFY2(chat.isValid() && chat.path().endsWith(QLatin1String("/chat/completions")),
+                     qPrintable(preset.name));
+            QCOMPARE(chat.scheme(), preset.local ? QStringLiteral("http") : QStringLiteral("https"));
+        }
+        QVERIFY(names.size() >= 2);
     }
 
     void applyCharLimit() {

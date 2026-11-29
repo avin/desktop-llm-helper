@@ -1,16 +1,110 @@
 #include "providerswidget.h"
 
+#include "providertemplates.h"
+
+#include <QCursor>
+#include <QEvent>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QPushButton>
+#include <QStyleOptionButton>
+#include <QStyleOptionToolButton>
+#include <QStylePainter>
+#include <QToolButton>
 #include <QVBoxLayout>
+
+namespace {
+// Кнопка с меню, нарисованная как одна обычная кнопка: общая рамка и скругления только
+// по краям, между основной частью и стрелкой разделитель в 1 пиксель. Стиль Fusion
+// рисует части такой кнопки отдельными кнопками, и стандартного способа объединить их нет.
+class JoinedMenuButton : public QToolButton {
+public:
+    using QToolButton::QToolButton;
+
+    QSize sizeHint() const override {
+        // Высота как у обычной кнопки рядом.
+        QStyleOptionButton button;
+        button.initFrom(this);
+        button.text = text();
+        const QSize textSize = fontMetrics().size(Qt::TextShowMnemonic, text());
+        const QSize push = style()->sizeFromContents(QStyle::CT_PushButton, &button, textSize, this);
+        return QSize(QToolButton::sizeHint().width(), push.height());
+    }
+
+protected:
+    bool event(QEvent *event) override {
+        // Подсветка зависит от того, над какой частью мышь: перерисовка при каждом движении.
+        switch (event->type()) {
+        case QEvent::HoverEnter:
+        case QEvent::HoverMove:
+        case QEvent::HoverLeave:
+            update();
+            break;
+        default:
+            break;
+        }
+        return QToolButton::event(event);
+    }
+
+    void paintEvent(QPaintEvent *) override {
+        QStylePainter painter(this);
+        QStyleOptionToolButton tool;
+        initStyleOption(&tool);
+        const QRect menuRect = style()->subControlRect(QStyle::CC_ToolButton, &tool,
+                                                       QStyle::SC_ToolButtonMenu, this);
+        QRect mainRect = rect();
+        mainRect.setRight(menuRect.left() - 1);
+
+        QStyleOptionButton bevel;
+        bevel.initFrom(this);
+        bevel.rect = rect();
+        bevel.state &= ~(QStyle::State_MouseOver | QStyle::State_Sunken);
+        bevel.state |= QStyle::State_Raised;
+        painter.drawControl(QStyle::CE_PushButtonBevel, bevel);
+
+        // Наведение и нажатие подсвечивают только свою часть: рамка рисуется на всю кнопку,
+        // а затем обрезается по части, поэтому скругления остаются только по краям.
+        const bool menuDown = (tool.state & QStyle::State_Sunken) && !isDown();
+        QRect active;
+        if (isDown() || menuDown)
+            active = isDown() ? mainRect : menuRect;
+        else if (underMouse() && isEnabled())
+            active = menuRect.contains(mapFromGlobal(QCursor::pos())) ? menuRect : mainRect;
+        if (!active.isNull()) {
+            QStyleOptionButton highlight = bevel;
+            highlight.state |= QStyle::State_MouseOver;
+            if (isDown() || menuDown) {
+                highlight.state &= ~QStyle::State_Raised;
+                highlight.state |= QStyle::State_Sunken;
+            }
+            painter.save();
+            painter.setClipRect(active);
+            painter.drawControl(QStyle::CE_PushButtonBevel, highlight);
+            painter.restore();
+        }
+
+        // Цвет рамки кнопок в Fusion.
+        painter.setPen(palette().color(QPalette::Window).darker(140));
+        painter.drawLine(menuRect.left(), rect().top() + 1, menuRect.left(), rect().bottom() - 1);
+
+        QStyleOption arrow;
+        arrow.initFrom(this);
+        arrow.rect = menuRect.adjusted(1, 0, 0, 0);
+        painter.drawPrimitive(QStyle::PE_IndicatorArrowDown, arrow);
+
+        painter.drawItemText(mainRect, Qt::AlignCenter | Qt::TextShowMnemonic, palette(), isEnabled(), text(),
+                             QPalette::ButtonText);
+    }
+};
+} // namespace
 
 ProvidersWidget::ProvidersWidget(QWidget *parent)
     : QWidget(parent)
     , listWidget(new QListWidget(this))
-    , addButton(new QPushButton(tr("Add"), this))
+    , addButton(new JoinedMenuButton(this))
     , removeButton(new QPushButton(tr("Remove"), this))
     , nameEdit(new QLineEdit(this))
     , endpointEdit(new QLineEdit(this))
@@ -24,6 +118,32 @@ ProvidersWidget::ProvidersWidget(QWidget *parent)
     testButton->setToolTip(tr("Load the model list to check the API base URL, key and proxy"));
     testButton->setMinimumWidth(qMax(testButton->sizeHint().width(),
                                      testButton->fontMetrics().horizontalAdvance(tr("Testing...")) + 24));
+
+    // Клик по Add добавляет пустого провайдера, стрелка открывает шаблоны популярных провайдеров.
+    addButton->setText(tr("Add"));
+    addButton->setToolTip(tr("Add a provider. Use the arrow to start from a preset."));
+    addButton->setPopupMode(QToolButton::MenuButtonPopup);
+    addButton->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    removeButton->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    auto *templatesMenu = new QMenu(addButton);
+    bool localSection = false;
+    for (const ProviderTemplate &preset : providerTemplates()) {
+        if (preset.local && !localSection) {
+            templatesMenu->addSeparator();
+            localSection = true;
+        }
+        templatesMenu->addAction(preset.name, this, [this, preset]() {
+            ProviderDefinition provider;
+            provider.name = preset.name;
+            provider.type = preset.type;
+            provider.apiEndpoint = preset.apiEndpoint;
+            addProvider(provider);
+            // Локальному серверу ключ не нужен: остается проверить подключение.
+            QWidget *next = preset.local ? static_cast<QWidget *>(testButton) : keyEdit;
+            next->setFocus();
+        });
+    }
+    addButton->setMenu(templatesMenu);
 
     auto *listButtons = new QHBoxLayout;
     listButtons->addWidget(addButton);
@@ -48,7 +168,11 @@ ProvidersWidget::ProvidersWidget(QWidget *parent)
     layout->addLayout(form, 1);
 
     connect(listWidget, &QListWidget::currentRowChanged, this, &ProvidersWidget::showCurrent);
-    connect(addButton, &QPushButton::clicked, this, &ProvidersWidget::addProvider);
+    connect(addButton, &QToolButton::clicked, this, [this]() {
+        addProvider(ProviderDefinition());
+        nameEdit->setFocus();
+        nameEdit->selectAll();
+    });
     connect(removeButton, &QPushButton::clicked, this, [this]() {
         const int row = currentRow();
         if (row >= 0)
@@ -131,6 +255,8 @@ void ProvidersWidget::showCurrent() {
     updating = true;
     nameEdit->setText(provider.name);
     endpointEdit->setText(provider.apiEndpoint);
+    // Длинный адрес показывается с начала, а не с хвоста.
+    endpointEdit->setCursorPosition(0);
     keyEdit->setText(provider.apiKey);
     proxyEdit->setText(provider.proxy);
     updating = false;
@@ -152,10 +278,9 @@ void ProvidersWidget::editCurrent(const std::function<void(ProviderDefinition &)
     emit providersChanged();
 }
 
-void ProvidersWidget::addProvider() {
-    ProviderDefinition provider;
+void ProvidersWidget::addProvider(ProviderDefinition provider) {
     provider.id = ConfigStore::newProviderId();
-    provider.name = uniqueName(tr("New Provider"), -1);
+    provider.name = uniqueName(provider.name.isEmpty() ? tr("New Provider") : provider.name, -1);
     items.append(provider);
     updating = true;
     listWidget->addItem(provider.name);
@@ -163,8 +288,6 @@ void ProvidersWidget::addProvider() {
     updating = false;
     showCurrent();
     emit providersChanged();
-    nameEdit->setFocus();
-    nameEdit->selectAll();
 }
 
 void ProvidersWidget::finishNameEdit() {
