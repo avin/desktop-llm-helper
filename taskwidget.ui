@@ -91,7 +91,7 @@ QPushButton:hover { color: #505050; border-bottom-color: #505050; }</string>
    <item>
     <widget class="QTextEdit" name="textEditPrompt">
      <property name="placeholderText">
-      <string>Instruction for the model, e.g. Translate to English: {{text}}</string>
+      <string>Instruction for the model...</string>
      </property>
     </widget>
    </item>
