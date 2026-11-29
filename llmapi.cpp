@@ -226,6 +226,20 @@ QJsonObject buildChatRequestBody(const QList<ChatMessage> &messages,
     return body;
 }
 
+QJsonObject buildConnectionTestBody(const AppSettings &settings) {
+    QJsonObject body;
+    const QString modelName = normalizeModelName(settings.modelName);
+    if (!modelName.isEmpty()) {
+        body = settings.modelParameters;
+        body.insert("model", modelName);
+    }
+    body.insert("messages", QJsonArray{QJsonObject{
+        {"role", "user"},
+        {"content", "Reply with the single word OK."}
+    }});
+    return body;
+}
+
 QString extractCompletionText(const QByteArray &body, QString *finishReason) {
     const QJsonDocument doc = QJsonDocument::fromJson(body);
     if (!doc.isObject())

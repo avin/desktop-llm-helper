@@ -74,13 +74,44 @@
          </widget>
         </item>
         <item row="2" column="0">
+         <widget class="QLabel" name="labelProxy">
+          <property name="text">
+           <string>Proxy</string>
+          </property>
+         </widget>
+        </item>
+        <item row="2" column="1">
+         <widget class="QLineEdit" name="lineEditProxy"/>
+        </item>
+        <item row="3" column="1">
+         <layout class="QHBoxLayout" name="horizontalLayoutTestConnection">
+          <item>
+           <widget class="QPushButton" name="pushButtonTestConnection">
+            <property name="toolTip">
+             <string>Send a short request to check the API base URL, key, proxy and default model</string>
+            </property>
+            <property name="text">
+             <string>Test Connection</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="horizontalSpacerTestConnection">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+           </spacer>
+          </item>
+         </layout>
+        </item>
+        <item row="4" column="0">
          <widget class="QLabel" name="labelModelName">
           <property name="text">
            <string>Default Model</string>
           </property>
          </widget>
         </item>
-        <item row="2" column="1">
+        <item row="4" column="1">
          <layout class="QHBoxLayout" name="horizontalLayoutModel">
           <property name="spacing">
            <number>4</number>
@@ -103,24 +134,14 @@
           </item>
          </layout>
         </item>
-        <item row="3" column="0">
-         <widget class="QLabel" name="labelProxy">
-          <property name="text">
-           <string>Proxy</string>
-          </property>
-         </widget>
-        </item>
-        <item row="3" column="1">
-         <widget class="QLineEdit" name="lineEditProxy"/>
-        </item>
-        <item row="4" column="0">
+        <item row="5" column="0">
          <widget class="QLabel" name="labelMaxChars">
           <property name="text">
            <string>Request Character Limit</string>
           </property>
          </widget>
         </item>
-        <item row="4" column="1">
+        <item row="5" column="1">
          <widget class="QLineEdit" name="lineEditMaxChars">
           <property name="maximumSize">
            <size>
@@ -130,14 +151,14 @@
           </property>
          </widget>
         </item>
-        <item row="5" column="0">
+        <item row="6" column="0">
          <widget class="QLabel" name="labelHotkey">
           <property name="text">
            <string>Menu Hotkey</string>
           </property>
          </widget>
         </item>
-        <item row="5" column="1">
+        <item row="6" column="1">
          <widget class="QLineEdit" name="lineEditHotkey">
           <property name="readOnly"><bool>true</bool></property>
           <property name="maximumSize">
@@ -148,14 +169,25 @@
           </property>
          </widget>
         </item>
-        <item row="6" column="1" alignment="Qt::AlignLeft">
-         <widget class="QPushButton" name="pushButtonChatFonts">
-          <property name="text">
-           <string>Chat Fonts...</string>
-          </property>
-         </widget>
+        <item row="7" column="1">
+         <layout class="QHBoxLayout" name="horizontalLayoutChatFonts">
+          <item>
+           <widget class="QPushButton" name="pushButtonChatFonts">
+            <property name="text">
+             <string>Chat Fonts...</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="horizontalSpacerChatFonts">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+           </spacer>
+          </item>
+         </layout>
         </item>
-        <item row="7" column="0" colspan="2">
+        <item row="8" column="0" colspan="2">
          <spacer name="verticalSpacerSettings">
           <property name="orientation">
            <enum>Qt::Vertical</enum>
@@ -168,7 +200,7 @@
           </property>
          </spacer>
         </item>
-        <item row="8" column="0" colspan="2">
+        <item row="9" column="0" colspan="2">
          <layout class="QHBoxLayout" name="horizontalLayoutSettingsActions">
           <item>
            <spacer name="horizontalSpacerSettingsActions">

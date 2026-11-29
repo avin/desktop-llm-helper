@@ -7,6 +7,8 @@
 #include "fontselectbox.h"
 #include "modelselectbox.h"
 #include "modellistloader.h"
+#include "llmapi.h"
+#include "llmrequest.h"
 
 #include <QDir>
 #include <QFile>
@@ -352,6 +354,9 @@ MainWindow::MainWindow(QWidget *parent)
         editModelParameters(nullptr);
     });
     connect(ui->lineEditApiKey, &QLineEdit::textChanged, this, &MainWindow::saveConfig);
+    // Ширина не меняется при смене текста на "Testing...": кнопка не прыгает.
+    ui->pushButtonTestConnection->setMinimumWidth(ui->pushButtonTestConnection->sizeHint().width());
+    connect(ui->pushButtonTestConnection, &QPushButton::clicked, this, &MainWindow::testConnection);
     connect(ui->lineEditProxy, &QLineEdit::textChanged, this, &MainWindow::saveConfig);
     connect(ui->lineEditHotkey, &QLineEdit::textChanged, this, &MainWindow::saveConfig);
     connect(ui->lineEditMaxChars, &QLineEdit::textChanged, this, &MainWindow::saveConfig);
@@ -777,6 +782,50 @@ void MainWindow::handleModelListFailed(int requestId, const QString &message) {
 
     const PendingModelRequest request = pendingModelRequests.take(requestId);
     request.callback(ModelInfoList(), message);
+}
+
+void MainWindow::testConnection() {
+    const AppSettings settings = buildConfigFromUi().settings;
+    ui->pushButtonTestConnection->setEnabled(false);
+    ui->pushButtonTestConnection->setText(tr("Testing..."));
+
+    const QString model = LlmApi::resolveModelName(TaskDefinition(), settings);
+    if (model.isEmpty()) {
+        // Без модели запрос к чату не отправить: проверяем адрес, ключ и прокси списком моделей.
+        loadModelList([this](const ModelInfoList &models, const QString &error) {
+            if (!error.isEmpty()) {
+                finishConnectionTest(false, error);
+                return;
+            }
+            finishConnectionTest(true, tr("Connected. Models available: %1.\n"
+                                          "Select a default model to also check a chat request.")
+                                           .arg(models.size()));
+        });
+        return;
+    }
+
+    auto *request = new LlmRequest(this);
+    connect(request, &LlmRequest::finished, this, [this, request, model](const LlmRequest::Result &result) {
+        request->deleteLater();
+        if (result.status == LlmRequest::Status::Success)
+            finishConnectionTest(true, tr("Connected. Model \"%1\" replied.").arg(model));
+        else
+            finishConnectionTest(false, result.errorMessage);
+    });
+    request->start(LlmRequest::connectionTestOptions(settings));
+}
+
+void MainWindow::finishConnectionTest(bool ok, const QString &message) {
+    ui->pushButtonTestConnection->setEnabled(true);
+    ui->pushButtonTestConnection->setText(tr("Test Connection"));
+
+    // Немодальное окно: результат приходит из обработчика сетевого ответа.
+    auto *box = new QMessageBox(ok ? QMessageBox::Information : QMessageBox::Warning,
+                                tr("Test Connection"),
+                                ok ? message : tr("Connection test failed.\n\n%1").arg(message),
+                                QMessageBox::Ok, this);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->open();
 }
 
 void MainWindow::editChatFonts() {

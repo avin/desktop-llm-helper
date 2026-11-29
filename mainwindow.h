@@ -116,6 +116,8 @@ private:
     void loadModelList(ModelListCallback callback);
     void editChatFonts();
     void editModelParameters(TaskWidget *task);
+    void testConnection();
+    void finishConnectionTest(bool ok, const QString &message);
     QString suggestedSettingsPath() const;
 };
 

@@ -154,6 +154,32 @@ private slots:
         QVERIFY(!body.contains("verbosity"));
     }
 
+    void connectionTestBodyUsesDefaultModelWithoutLimits() {
+        AppSettings settings;
+        settings.modelName = QStringLiteral(" default-model ");
+        settings.modelParameters = QJsonObject{{"reasoning_effort", "low"}};
+
+        const QJsonObject body = buildConnectionTestBody(settings);
+        QCOMPARE(body.value("model").toString(), QStringLiteral("default-model"));
+        QCOMPARE(body.value("reasoning_effort").toString(), QStringLiteral("low"));
+        QVERIFY(!body.contains("max_tokens"));
+        QVERIFY(!body.contains("temperature"));
+        QVERIFY(!body.contains("stream"));
+        const QJsonArray messages = body.value("messages").toArray();
+        QCOMPARE(messages.size(), 1);
+        QCOMPARE(messages.at(0).toObject().value("role").toString(), QStringLiteral("user"));
+        QVERIFY(!messages.at(0).toObject().value("content").toString().isEmpty());
+    }
+
+    void connectionTestBodyWithoutModelHasNoModelParameters() {
+        AppSettings settings;
+        settings.modelParameters = QJsonObject{{"verbosity", "low"}};
+        const QJsonObject body = buildConnectionTestBody(settings);
+        QVERIFY(!body.contains("model"));
+        QVERIFY(!body.contains("verbosity"));
+        QVERIFY(body.contains("messages"));
+    }
+
     void resolveModelNameTreatsDefaultLabelAsEmpty() {
         TaskDefinition task;
         task.modelName = QStringLiteral("Default");

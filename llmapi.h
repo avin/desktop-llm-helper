@@ -36,6 +36,10 @@ QJsonObject buildChatRequestBody(const QList<ChatMessage> &messages,
                                  const TaskDefinition &task,
                                  const AppSettings &settings,
                                  bool stream);
+// Проверка подключения: короткий запрос к модели по умолчанию с ее параметрами.
+// Без max_tokens и temperature: reasoning-модель не обрывается на рассуждении,
+// и запрос не требует исправления параметров.
+QJsonObject buildConnectionTestBody(const AppSettings &settings);
 
 // Текст ответа из нестримингового JSON chat/completions.
 QString extractCompletionText(const QByteArray &body, QString *finishReason = nullptr);

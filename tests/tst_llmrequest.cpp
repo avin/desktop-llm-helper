@@ -385,6 +385,56 @@ private slots:
         QCOMPARE(body.value("model").toString(), QStringLiteral("gpt-test"));
         QCOMPARE(body.value("stream").toBool(), true);
     }
+
+    void connectionTestSendsShortRequestToDefaultModel() {
+        server->enqueue(FakeHttpServer::json(200, completionJson(QStringLiteral("OK"))));
+        AppSettings settings;
+        settings.apiEndpoint = server->baseUrl();
+        settings.apiKey = QStringLiteral("test-key");
+        settings.modelName = QStringLiteral("gpt-test");
+
+        LlmRequest request;
+        QSignalSpy finishedSpy(&request, &LlmRequest::finished);
+        request.start(LlmRequest::connectionTestOptions(settings));
+        const LlmRequest::Result result = waitForResult(finishedSpy);
+
+        QCOMPARE(result.status, LlmRequest::Status::Success);
+        QCOMPARE(result.text, QStringLiteral("OK"));
+        QCOMPARE(server->requests.size(), 1);
+        const FakeHttpServer::Request &sent = server->requests.first();
+        QCOMPARE(sent.path, QByteArray("/v1/chat/completions"));
+        QCOMPARE(sent.headers.value("authorization"), QByteArray("Bearer test-key"));
+        const QJsonObject body = QJsonDocument::fromJson(sent.body).object();
+        QCOMPARE(body.value("model").toString(), QStringLiteral("gpt-test"));
+        QVERIFY(!body.contains("max_tokens"));
+        QVERIFY(!body.contains("stream"));
+    }
+
+    void connectionTestReportsAuthErrorWithoutRetrying() {
+        server->enqueue(FakeHttpServer::json(
+            401, R"({"error":{"message":"Incorrect API key provided.","type":"invalid_request_error"}})",
+            "Unauthorized"));
+        // Даже повторяемая ошибка не повторяется: проверка должна ответить быстро.
+        server->enqueue(FakeHttpServer::json(503, R"({"error":{"message":"overloaded"}})", "Service Unavailable"));
+        AppSettings settings;
+        settings.apiEndpoint = server->baseUrl();
+        settings.apiKey = QStringLiteral("wrong-key");
+        settings.modelName = QStringLiteral("gpt-test");
+
+        LlmRequest request;
+        QSignalSpy finishedSpy(&request, &LlmRequest::finished);
+        request.start(LlmRequest::connectionTestOptions(settings));
+        LlmRequest::Result result = waitForResult(finishedSpy);
+        QCOMPARE(result.status, LlmRequest::Status::Failed);
+        QCOMPARE(result.httpStatus, 401);
+        QVERIFY2(result.errorMessage.contains(QStringLiteral("Incorrect API key")), qPrintable(result.errorMessage));
+
+        request.start(LlmRequest::connectionTestOptions(settings));
+        result = waitForResult(finishedSpy);
+        QCOMPARE(result.status, LlmRequest::Status::Failed);
+        QCOMPARE(result.httpStatus, 503);
+        QCOMPARE(server->requests.size(), 2);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestLlmRequest)

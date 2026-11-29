@@ -48,6 +48,8 @@ public:
                                          const TaskDefinition &task,
                                          const AppSettings &settings,
                                          bool stream);
+    // Проверка подключения из настроек: одна попытка без повторов и короткий таймаут.
+    static Options connectionTestOptions(const AppSettings &settings);
 
     void start(const Options &options);
     void cancel();

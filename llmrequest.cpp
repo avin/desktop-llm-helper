@@ -9,6 +9,7 @@
 
 namespace {
 constexpr int kMaxParameterFixes = 3;
+constexpr int kConnectionTestTimeoutMs = 60000;
 
 // Исправления параметров, которые уже понадобились для пары "эндпоинт + модель".
 // Следующие запросы сразу отправляются исправленными, без лишнего ответа 400.
@@ -50,6 +51,17 @@ LlmRequest::Options LlmRequest::chatCompletionOptions(const QList<LlmApi::ChatMe
     result.authorization = LlmApi::authorizationHeader(settings.apiKey);
     result.proxy = settings.proxy;
     result.stream = stream;
+    return result;
+}
+
+LlmRequest::Options LlmRequest::connectionTestOptions(const AppSettings &settings) {
+    Options result;
+    result.url = LlmApi::buildApiUrl(settings.apiEndpoint, QStringLiteral("chat/completions"));
+    result.body = QJsonDocument(LlmApi::buildConnectionTestBody(settings)).toJson(QJsonDocument::Compact);
+    result.authorization = LlmApi::authorizationHeader(settings.apiKey);
+    result.proxy = settings.proxy;
+    result.maxAttempts = 1;
+    result.transferTimeoutMs = kConnectionTestTimeoutMs;
     return result;
 }
 
