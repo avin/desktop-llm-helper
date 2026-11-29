@@ -1,0 +1,26 @@
+name: Publish to winget
+
+# Release workflow creates a draft. Its installer becomes downloadable only after the draft is published,
+# so the winget update runs on publish. Needs the WINGET_TOKEN secret: a classic PAT with the public_repo scope.
+on:
+  release:
+    types: [published]
+
+jobs:
+  winget:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: windows-latest
+
+    steps:
+    - name: Submit new version to winget-pkgs
+      shell: pwsh
+      env:
+        TAG: ${{ github.event.release.tag_name }}
+        REPO: ${{ github.repository }}
+        WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+      run: |
+        $version = $env:TAG.TrimStart('v')
+        $url = "https://github.com/$env:REPO/releases/download/$env:TAG/DesktopLLMHelperInstaller-$version.exe"
+        Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+        .\wingetcreate.exe update AvinLambrero.DesktopLLMHelper --version $version --urls $url --submit --token $env:WINGET_TOKEN
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
