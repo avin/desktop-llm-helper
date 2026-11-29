@@ -21,7 +21,6 @@ TaskDefinition TaskTemplate::toDefinition() const {
     return definition;
 }
 
-// Те же промпты приведены в README в разделе "Example Tasks and Prompts".
 // Шаблон только заполняет новую задачу: добавленные задачи от него не зависят.
 const QList<TaskTemplate> &taskTemplates() {
     static const QList<TaskTemplate> templates{
