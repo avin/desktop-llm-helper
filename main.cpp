@@ -4,6 +4,7 @@
 #include <QLockFile>
 #include <QStandardPaths>
 #include <QDir>
+#include <QIcon>
 #include <QColor>
 #include <QMessageBox>
 #include <QObject>
@@ -13,6 +14,7 @@
 int main(int argc, char *argv[]) {
     QApplication a(argc, argv);
     a.setApplicationName("Desktop LLM Helper");
+    a.setWindowIcon(QIcon(":/icons/app.png"));
     QStyle *fusionStyle = QStyleFactory::create("Fusion");
     if (fusionStyle) {
         a.setStyle(fusionStyle);

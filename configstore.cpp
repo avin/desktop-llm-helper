@@ -9,8 +9,43 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 
+#include <windows.h>
+#include <dpapi.h>
+
 namespace {
 constexpr const char kDefaultModelName[] = "Default";
+// Дополнительная энтропия DPAPI: другие программы того же пользователя не расшифруют ключ
+// простым вызовом CryptUnprotectData без знания этой строки.
+constexpr char kSecretEntropy[] = "DesktopLLMHelper.apiKey.v1";
+
+QByteArray protectSecret(const QString &secret) {
+    const QByteArray plain = secret.toUtf8();
+    DATA_BLOB input{static_cast<DWORD>(plain.size()), reinterpret_cast<BYTE *>(const_cast<char *>(plain.data()))};
+    DATA_BLOB entropy{static_cast<DWORD>(sizeof(kSecretEntropy) - 1),
+                      reinterpret_cast<BYTE *>(const_cast<char *>(kSecretEntropy))};
+    DATA_BLOB output{};
+    if (!CryptProtectData(&input, L"DesktopLLMHelper API key", &entropy, nullptr, nullptr,
+                          CRYPTPROTECT_UI_FORBIDDEN, &output)) {
+        return QByteArray();
+    }
+    const QByteArray result(reinterpret_cast<const char *>(output.pbData), static_cast<qsizetype>(output.cbData));
+    LocalFree(output.pbData);
+    return result;
+}
+
+bool unprotectSecret(const QByteArray &protectedData, QString *secret) {
+    DATA_BLOB input{static_cast<DWORD>(protectedData.size()),
+                    reinterpret_cast<BYTE *>(const_cast<char *>(protectedData.data()))};
+    DATA_BLOB entropy{static_cast<DWORD>(sizeof(kSecretEntropy) - 1),
+                      reinterpret_cast<BYTE *>(const_cast<char *>(kSecretEntropy))};
+    DATA_BLOB output{};
+    if (!CryptUnprotectData(&input, nullptr, &entropy, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &output))
+        return false;
+    *secret = QString::fromUtf8(reinterpret_cast<const char *>(output.pbData), static_cast<qsizetype>(output.cbData));
+    SecureZeroMemory(output.pbData, output.cbData);
+    LocalFree(output.pbData);
+    return true;
+}
 
 QString normalizeModelName(const QString &value) {
     if (value == QLatin1String(kDefaultModelName))
@@ -45,13 +80,16 @@ TaskDefinition taskFromJson(const QJsonObject &obj) {
     task.hotkey = obj.value("hotkey").toString();
     task.showInMenu = obj.value("showInMenu").toBool(true);
     task.insertMode = obj.value("insert").toBool(true);
-    task.maxTokens = obj.value("maxTokens").toInt(300);
-    task.temperature = obj.value("temperature").toDouble(0.5);
-    const int width = obj.value("responseWidth").toInt(600);
-    const int height = obj.value("responseHeight").toInt(200);
-    task.responseWidth = width > 0 ? width : 600;
-    task.responseHeight = height > 0 ? height : 200;
-    task.responseZoom = obj.value("responseZoom").toInt(0);
+    const TaskDefinition defaults;
+    const int maxTokens = obj.value("maxTokens").toInt(defaults.maxTokens);
+    task.maxTokens = maxTokens > 0 ? maxTokens : defaults.maxTokens;
+    task.temperature = qBound(0.0, obj.value("temperature").toDouble(defaults.temperature), 2.0);
+    const int width = obj.value("responseWidth").toInt(defaults.responseWidth);
+    const int height = obj.value("responseHeight").toInt(defaults.responseHeight);
+    task.responseWidth = width > 0 ? width : defaults.responseWidth;
+    task.responseHeight = height > 0 ? height : defaults.responseHeight;
+    task.responseZoom = qBound(TaskDefinition::MinResponseZoom, obj.value("responseZoom").toInt(0),
+                               TaskDefinition::MaxResponseZoom);
     return task;
 }
 
@@ -95,7 +133,7 @@ AppConfig ConfigStore::defaultConfig() {
     config.settings.maxChars = 1000;
 
     TaskDefinition task;
-    task.name = QString::fromUtf8("\xF0\x9F\xA7\xA0 Explane");
+    task.name = QString::fromUtf8("\xF0\x9F\xA7\xA0 Explain");
     task.prompt = "Explain the meaning of what will be written. The explanation should be brief, in 1-4 sentences.";
     task.insertMode = false;
     task.maxTokens = 300;
@@ -119,10 +157,17 @@ AppConfig ConfigStore::fromJson(const QJsonDocument &doc, bool *ok) {
     config.settings.modelName = normalizeModelName(settings.value("modelName").toString());
     if (!config.settings.modelName.isEmpty())
         config.settings.modelParameters = modelParametersFromJson(settings);
-    config.settings.apiKey = settings.value("apiKey").toString();
+    // Зашифрованный ключ имеет приоритет; открытый поддерживается для старых файлов и экспорта.
+    // Ключ, зашифрованный другим пользователем или на другом компьютере, не расшифруется:
+    // тогда он остается пустым, и пользователь вводит его заново.
+    const QString protectedKey = settings.value("apiKeyProtected").toString();
+    if (protectedKey.isEmpty() || !unprotectSecret(QByteArray::fromBase64(protectedKey.toLatin1()),
+                                                   &config.settings.apiKey)) {
+        config.settings.apiKey = settings.value("apiKey").toString();
+    }
     config.settings.proxy = settings.value("proxy").toString();
     config.settings.hotkey = settings.value("hotkey").toString();
-    config.settings.maxChars = settings.value("maxChars").toInt();
+    config.settings.maxChars = qMax(0, settings.value("maxChars").toInt());
     auto &fonts = config.settings.chatFonts;
     fonts.messageFamily = settings.value("chatMessageFont").toString(fonts.messageFamily);
     fonts.codeFamily = settings.value("chatCodeFont").toString(fonts.codeFamily);
@@ -138,11 +183,10 @@ AppConfig ConfigStore::fromJson(const QJsonDocument &doc, bool *ok) {
     return config;
 }
 
-QJsonDocument ConfigStore::toJson(const AppConfig &config) {
+QJsonDocument ConfigStore::toJson(const AppConfig &config, SecretStorage storage) {
     QJsonObject settings{
         {"apiEndpoint", config.settings.apiEndpoint},
         {"modelName", config.settings.modelName},
-        {"apiKey", config.settings.apiKey},
         {"proxy", config.settings.proxy},
         {"hotkey", config.settings.hotkey},
         {"maxChars", config.settings.maxChars},
@@ -151,6 +195,13 @@ QJsonDocument ConfigStore::toJson(const AppConfig &config) {
     };
     if (!config.settings.modelParameters.isEmpty())
         settings.insert("modelParameters", config.settings.modelParameters);
+
+    const QByteArray protectedKey = storage == SecretStorage::Protected && !config.settings.apiKey.isEmpty()
+        ? protectSecret(config.settings.apiKey) : QByteArray();
+    if (!protectedKey.isEmpty())
+        settings.insert("apiKeyProtected", QString::fromLatin1(protectedKey.toBase64()));
+    else
+        settings.insert("apiKey", config.settings.apiKey);
 
     QJsonArray tasksArray;
     for (const TaskDefinition &task : config.tasks)
@@ -189,7 +240,7 @@ bool ConfigStore::loadFromFile(const QString &path, AppConfig *config) {
     return true;
 }
 
-bool ConfigStore::saveToFile(const QString &path, const AppConfig &config) {
+bool ConfigStore::saveToFile(const QString &path, const AppConfig &config, SecretStorage storage) {
     if (path.trimmed().isEmpty())
         return false;
 
@@ -197,7 +248,7 @@ bool ConfigStore::saveToFile(const QString &path, const AppConfig &config) {
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
         return false;
 
-    const QJsonDocument doc = toJson(config);
+    const QJsonDocument doc = toJson(config, storage);
     if (file.write(doc.toJson()) < 0)
         return false;
 

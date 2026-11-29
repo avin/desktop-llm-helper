@@ -33,6 +33,10 @@ private:
     UINT captureModifiers = 0;
     UINT pressedTaskKey = 0;
     UINT pendingTaskHotkey = 0;
+    // Клавиша сработавшего хоткея: ее автоповтор и отпускание поглощаются.
+    UINT heldKey = 0;
+    ULONGLONG heldKeyTime = 0;
+    static constexpr ULONGLONG kLostKeyUpTimeoutMs = 1500;
 
     static HotkeyManager *s_instance;
     static LRESULT CALLBACK LowLevelProc(int nCode, WPARAM wParam, LPARAM lParam);

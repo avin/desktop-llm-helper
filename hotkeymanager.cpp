@@ -75,6 +75,22 @@ UINT keyFromName(const QString &name) {
     return 0;
 }
 
+// Приложение, увидевшее нажатие и отпускание одиночного Alt (или Win), открывает меню окна
+// (или меню Пуск). Поглощая клавишу хоткея, вставляем между ними "пустую" клавишу.
+void sendMaskKeyIfNeeded(UINT modifiers) {
+    if (!(modifiers & (MOD_ALT | MOD_WIN)))
+        return;
+    constexpr WORD kUnassignedKey = 0xE8;
+    INPUT inputs[2] = {};
+    for (int i = 0; i < 2; ++i) {
+        inputs[i].type = INPUT_KEYBOARD;
+        inputs[i].ki.wVk = kUnassignedKey;
+        inputs[i].ki.dwFlags = i == 1 ? KEYEVENTF_KEYUP : 0;
+        inputs[i].ki.dwExtraInfo = HotkeyManager::ClipboardInputTag;
+    }
+    SendInput(2, inputs, sizeof(INPUT));
+}
+
 QString sequenceForKey(UINT key, UINT modifiers) {
     QString name;
     for (const NamedKey &entry : kNamedKeys) {
@@ -178,12 +194,27 @@ void HotkeyManager::dispatchHotkey(UINT code) {
 }
 
 bool HotkeyManager::handleKey(UINT key, bool pressed) {
-    if (key == pressedTaskKey) {
-        if (!pressed) {
+    const ULONGLONG now = GetTickCount64();
+    // Автоповтор приходит каждые десятки миллисекунд. Долгая пауза означает, что отпускание
+    // клавиши было потеряно (например, при блокировке экрана), и состояние нужно сбросить.
+    if (pressed && key == heldKey && now - heldKeyTime > kLostKeyUpTimeoutMs) {
+        heldKey = 0;
+        if (key == pressedTaskKey) {
             pressedTaskKey = 0;
-            if (pendingTaskHotkey && !modifiersDown()) {
-                dispatchHotkey(pendingTaskHotkey);
-                pendingTaskHotkey = 0;
+            pendingTaskHotkey = 0;
+        }
+    }
+
+    if (key == heldKey && heldKey != 0) {
+        heldKeyTime = now;
+        if (!pressed) {
+            heldKey = 0;
+            if (key == pressedTaskKey) {
+                pressedTaskKey = 0;
+                if (pendingTaskHotkey && !modifiersDown()) {
+                    dispatchHotkey(pendingTaskHotkey);
+                    pendingTaskHotkey = 0;
+                }
             }
         }
         return true;
@@ -224,13 +255,20 @@ bool HotkeyManager::handleKey(UINT key, bool pressed) {
     if (binding == hotkeys.cend())
         return false;
     if (binding.value() == MenuHotkey) {
+        sendMaskKeyIfNeeded(code >> 16);
+        heldKey = key;
+        heldKeyTime = now;
         dispatchHotkey(code);
         return true;
     }
     if (pressedTaskKey || pendingTaskHotkey)
         return false;
 
+    sendMaskKeyIfNeeded(code >> 16);
+
     // Copying the selection sends Ctrl+C after the shortcut is fully released.
+    heldKey = key;
+    heldKeyTime = now;
     pressedTaskKey = key;
     pendingTaskHotkey = code;
     return true;

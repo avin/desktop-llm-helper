@@ -2,6 +2,7 @@
 #include "ui_mainwindow.h"
 #include "taskwidget.h"
 #include "taskwindow.h"
+#include "chatwindow.h"
 #include "hotkeymanager.h"
 #include "fontselectbox.h"
 #include "modelselectbox.h"
@@ -39,8 +40,9 @@
 #include <QApplication>
 #include <QVariant>
 #include <QMessageBox>
+#include <QDateTime>
+#include <QIntValidator>
 #include <QStandardPaths>
-#include <QThread>
 #include <QToolTip>
 
 #include <algorithm>
@@ -50,6 +52,8 @@
 namespace {
 constexpr const char kAddTabMarker[] = "add_tab";
 constexpr const char kDefaultModelLabel[] = "Default";
+// Список моделей кэшируется, но не навсегда: провайдеры добавляют новые модели.
+constexpr qint64 kModelListCacheTtlMs = 10 * 60 * 1000;
 
 class TaskTabBar : public QTabBar {
 public:
@@ -286,9 +290,7 @@ MainWindow::MainWindow(QWidget *parent)
       , hotkeyManager(new HotkeyManager(this))
       , loadingConfig(false)
       , trayIcon(nullptr)
-      , latestTaskWindow(nullptr)
-      , modelLoaderThread(new QThread(this))
-      , modelListLoader(new ModelListLoader)
+      , modelListLoader(new ModelListLoader(this))
       , nextModelRequestId(0)
       , hasCachedModelList(false) {
     qRegisterMetaType<ModelInfoList>("ModelInfoList");
@@ -297,6 +299,9 @@ MainWindow::MainWindow(QWidget *parent)
     setWindowTitle(QCoreApplication::applicationName() + " - " + tr("Settings"));
     ui->modelSelectBoxModelName->setEmptyLabel(tr("Not selected"));
     ui->pushButtonModelParameters->setEnabled(false);
+    ui->lineEditMaxChars->setValidator(new QIntValidator(0, 100000000, ui->lineEditMaxChars));
+    ui->lineEditProxy->setPlaceholderText(
+        tr("Direct connection (e.g. host:8080 or socks5://user:pass@host:1080)"));
 
     auto *oldTabs = ui->tasksTabWidget;
     auto *newTabs = new TaskTabWidget(ui->tab_2);
@@ -367,22 +372,15 @@ MainWindow::MainWindow(QWidget *parent)
     connect(hotkeyManager, &HotkeyManager::hotkeyCaptured,
             this, &MainWindow::setHotkeyText);
 
-    modelListLoader->moveToThread(modelLoaderThread);
-    connect(modelLoaderThread, &QThread::finished, modelListLoader, &QObject::deleteLater);
-    connect(this, &MainWindow::modelListLoadRequested,
-            modelListLoader, &ModelListLoader::loadModels);
     connect(modelListLoader, &ModelListLoader::modelsLoaded,
             this, &MainWindow::handleModelListLoaded);
     connect(modelListLoader, &ModelListLoader::loadFailed,
             this, &MainWindow::handleModelListFailed);
-    modelLoaderThread->start();
 
     loadConfig();
 }
 
 MainWindow::~MainWindow() {
-    modelLoaderThread->quit();
-    modelLoaderThread->wait();
     delete ui;
 }
 
@@ -398,6 +396,11 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *ev) {
 }
 
 void MainWindow::closeEvent(QCloseEvent *event) {
+    // При завершении сеанса Windows отказ закрыть окно отменил бы выход из системы.
+    if (qApp->isSavingSession()) {
+        event->accept();
+        return;
+    }
     event->ignore();
     hide();
 }
@@ -431,8 +434,30 @@ void MainWindow::loadConfig() {
     }
 
     AppConfig config;
-    if (!ConfigStore::loadFromFile(path, &config))
+    if (!ConfigStore::loadFromFile(path, &config)) {
+        // Поврежденный файл сохраняется рядом, чтобы пользователь мог восстановить данные вручную.
+        const QString backupPath = path + QStringLiteral(".broken-")
+            + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+        const bool backedUp = QFile::copy(path, backupPath);
+        loadingConfig = true;
+        applyDefaultSettings();
+        loadingConfig = false;
+        if (backedUp) {
+            saveConfig();
+            QMessageBox::warning(this, tr("Settings"),
+                                 tr("The settings file is damaged and was replaced with defaults.\n"
+                                    "A copy of the damaged file was saved to:\n%1")
+                                     .arg(QDir::toNativeSeparators(backupPath)));
+        } else {
+            // Файл не удалось даже скопировать (заблокирован, нет прав): не перезаписываем его сразу.
+            updateHotkeys(buildConfigFromUi());
+            QMessageBox::warning(this, tr("Settings"),
+                                 tr("The settings file could not be read:\n%1\n"
+                                    "Default settings are used. Changing any setting will overwrite the file.")
+                                     .arg(QDir::toNativeSeparators(path)));
+        }
         return;
+    }
 
     loadingConfig = true;
     applyConfig(config);
@@ -476,7 +501,8 @@ void MainWindow::exportSettings() {
         return;
 
     const AppConfig config = buildConfigFromUi();
-    if (!ConfigStore::saveToFile(path, config)) {
+    // Экспорт переносим между компьютерами, поэтому ключ в нем хранится открытым текстом.
+    if (!ConfigStore::saveToFile(path, config, ConfigStore::SecretStorage::Portable)) {
         QMessageBox::warning(this, tr("Export Settings"),
                              tr("Failed to export settings."));
     }
@@ -553,22 +579,6 @@ void MainWindow::removeTaskWidget(TaskWidget *task) {
     }
 }
 
-void MainWindow::updateTaskResponsePrefs(int taskIndex, const QSize &size, int zoom) {
-    if (taskIndex < 0 || taskIndex >= ui->tasksTabWidget->count())
-        return;
-    if (isAddTabIndex(taskIndex))
-        return;
-    auto *task = qobject_cast<TaskWidget *>(ui->tasksTabWidget->widget(taskIndex));
-    if (!task)
-        return;
-    task->setResponseWindowSize(size);
-    task->setResponseZoom(zoom);
-}
-
-void MainWindow::commitTaskResponsePrefs() {
-    saveConfig();
-}
-
 void MainWindow::applyConfig(const AppConfig &config) {
     ui->lineEditApiEndpoint->setText(config.settings.apiEndpoint);
     ui->lineEditApiKey->setText(config.settings.apiKey);
@@ -606,11 +616,18 @@ AppConfig MainWindow::buildConfigFromUi() const {
 
 QList<TaskDefinition> MainWindow::currentTaskDefinitions() const {
     QList<TaskDefinition> list;
+    for (const QPointer<TaskWidget> &task : currentTaskWidgets())
+        list.append(task->toDefinition());
+    return list;
+}
+
+QList<QPointer<TaskWidget>> MainWindow::currentTaskWidgets() const {
+    QList<QPointer<TaskWidget>> list;
     for (int i = 0; i < ui->tasksTabWidget->count(); ++i) {
         if (isAddTabIndex(i))
             continue;
         if (auto *task = qobject_cast<TaskWidget *>(ui->tasksTabWidget->widget(i)))
-            list.append(task->toDefinition());
+            list.append(task);
     }
     return list;
 }
@@ -730,14 +747,15 @@ void MainWindow::loadModelList(ModelListCallback callback) {
         ui->lineEditProxy->text().trimmed()
     };
 
-    if (hasCachedModelList && cachedModelListParams == params) {
+    if (hasCachedModelList && cachedModelListParams == params
+        && cachedModelListAge.isValid() && cachedModelListAge.elapsed() < kModelListCacheTtlMs) {
         callback(cachedModelList, QString());
         return;
     }
 
     const int requestId = ++nextModelRequestId;
     pendingModelRequests.insert(requestId, PendingModelRequest{params, std::move(callback)});
-    emit modelListLoadRequested(requestId, params.baseUrl, params.apiKey, params.proxyText);
+    modelListLoader->loadModels(requestId, params.baseUrl, params.apiKey, params.proxyText);
 }
 
 void MainWindow::handleModelListLoaded(int requestId, const ModelInfoList &models) {
@@ -748,6 +766,7 @@ void MainWindow::handleModelListLoaded(int requestId, const ModelInfoList &model
     hasCachedModelList = true;
     cachedModelListParams = request.params;
     cachedModelList = models;
+    cachedModelListAge.start();
 
     request.callback(models, QString());
 }
@@ -961,31 +980,46 @@ void MainWindow::editModelParameters(TaskWidget *task) {
 }
 
 void MainWindow::handleGlobalHotkey(int taskIndex) {
-    if (latestTaskWindow && latestTaskWindow->isCapturingSelection())
+    if (TaskWindow::isAnyCapturingSelection())
         return;
 
     const AppConfig config = buildConfigFromUi();
     const bool openMenu = taskIndex == HotkeyManager::MenuHotkey;
-    if (openMenu && std::none_of(config.tasks.cbegin(), config.tasks.cend(),
-                                [](const TaskDefinition &task) { return task.showInMenu; }))
-        return;
     if (!openMenu && (taskIndex < 0 || taskIndex >= config.tasks.size()))
         return;
 
-    if (latestTaskWindow && !latestTaskWindow->hasResponseWindow())
-        latestTaskWindow->close();
+    // Любой хоткей закрывает открытое меню; хоткей меню затем открывает новое.
+    if (menuWindow && menuWindow->isMenuOpen())
+        menuWindow->close();
+
     auto *taskWindow = new TaskWindow(config.tasks, config.settings);
-    latestTaskWindow = taskWindow;
     connect(qApp, &QApplication::aboutToQuit, taskWindow, &QWidget::close);
-    connect(this, &MainWindow::chatFontsChanged, taskWindow, &TaskWindow::setChatFonts);
-    connect(taskWindow, &TaskWindow::taskResponsePrefsChanged,
-            this, &MainWindow::updateTaskResponsePrefs);
-    connect(taskWindow, &TaskWindow::taskResponsePrefsCommitRequested,
-            this, &MainWindow::commitTaskResponsePrefs);
-    if (openMenu)
+    // Снимок виджетов задач: индексы задач в окне соответствуют порядку на момент запуска,
+    // даже если пользователь потом переставит или удалит вкладки.
+    const QList<QPointer<TaskWidget>> taskWidgets = currentTaskWidgets();
+    connect(taskWindow, &TaskWindow::chatWindowCreated, this,
+            [this, taskWidgets](ChatWindow *chat, int index) {
+                attachChatWindow(chat, taskWidgets.value(index));
+            });
+    if (openMenu) {
+        menuWindow = taskWindow;
         taskWindow->showMenu();
-    else
+    } else {
         taskWindow->runTask(taskIndex);
+    }
+}
+
+void MainWindow::attachChatWindow(ChatWindow *chat, const QPointer<TaskWidget> &taskWidget) {
+    connect(qApp, &QApplication::aboutToQuit, chat, &QWidget::close);
+    connect(this, &MainWindow::chatFontsChanged, chat, &ChatWindow::setChatFonts);
+    connect(chat, &ChatWindow::responsePrefsChanged, this,
+            [taskWidget](const QSize &size, int zoom) {
+                if (!taskWidget)
+                    return;
+                taskWidget->setResponseWindowSize(size);
+                taskWidget->setResponseZoom(zoom);
+            });
+    connect(chat, &ChatWindow::closed, this, &MainWindow::saveConfig);
 }
 
 void MainWindow::createTrayIcon() {

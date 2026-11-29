@@ -7,6 +7,7 @@
 #include <QList>
 #include <QSystemTrayIcon>
 #include <QCloseEvent>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QPointer>
 #include <QSize>
@@ -25,8 +26,8 @@ class TaskWidget;
 class TaskWindow;
 class ModelSelectBox;
 class ModelListLoader;
+class ChatWindow;
 class QLineEdit;
-class QThread;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -45,8 +46,6 @@ private slots:
     void handleTaskTabMoved(int from, int to);
     void requestCloseTask(int index);
     void removeTaskWidget(TaskWidget *task);
-    void updateTaskResponsePrefs(int taskIndex, const QSize &size, int zoom);
-    void commitTaskResponsePrefs();
     void requestModelList(ModelSelectBox *target, int generation);
     void handleModelListLoaded(int requestId, const ModelInfoList &models);
     void handleModelListFailed(int requestId, const QString &message);
@@ -55,8 +54,6 @@ private slots:
 
 signals:
     void chatFontsChanged(const ChatFonts &fonts);
-    void modelListLoadRequested(int requestId, const QString &baseUrl,
-                                const QString &apiKey, const QString &proxyText);
 
 private:
     using ModelListCallback = std::function<void(const ModelInfoList &, const QString &)>;
@@ -83,14 +80,14 @@ private:
     HotkeyManager *hotkeyManager;
     bool loadingConfig;
     QSystemTrayIcon *trayIcon;
-    QPointer<TaskWindow> latestTaskWindow;
-    QThread *modelLoaderThread;
+    QPointer<TaskWindow> menuWindow;
     ModelListLoader *modelListLoader;
     int nextModelRequestId;
     QHash<int, PendingModelRequest> pendingModelRequests;
     bool hasCachedModelList;
     ModelListRequestParams cachedModelListParams;
     ModelInfoList cachedModelList;
+    QElapsedTimer cachedModelListAge;
     QJsonObject defaultModelParameters;
     ChatFonts chatFonts;
 
@@ -104,6 +101,8 @@ private:
     void applyConfig(const AppConfig &config);
     AppConfig buildConfigFromUi() const;
     QList<TaskDefinition> currentTaskDefinitions() const;
+    QList<QPointer<TaskWidget>> currentTaskWidgets() const;
+    void attachChatWindow(ChatWindow *chat, const QPointer<TaskWidget> &taskWidget);
     void addTaskTab(const TaskDefinition &definition, bool makeCurrent);
     void connectTaskSignals(TaskWidget *task);
     void updateTaskTabTitle(TaskWidget *task);

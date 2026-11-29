@@ -40,6 +40,11 @@ jobs:
     - name: Build
       run: cmake --build build --config Release
 
+    - name: Run unit tests
+      env:
+        QT_QPA_PLATFORM: offscreen
+      run: ctest --test-dir build --output-on-failure
+
     - name: Deploy Qt dependencies
       run: |
         New-Item -ItemType Directory -Force -Path "build\deploy"

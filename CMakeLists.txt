@@ -13,66 +13,71 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets Network)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets Network)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
 
-set(PROJECT_SOURCES
-        main.cpp
+# Вся логика приложения собирается в статическую библиотеку, чтобы ее могли использовать тесты.
+add_library(DesktopLLMHelperCore STATIC
+        chatmarkdown.cpp
+        chatmarkdown.h
+        chatwindow.cpp
+        chatwindow.h
+        clipboardutils.cpp
+        clipboardutils.h
+        configstore.cpp
+        configstore.h
+        fontselectbox.cpp
+        fontselectbox.h
+        hotkeymanager.cpp
+        hotkeymanager.h
+        llmapi.cpp
+        llmapi.h
+        llmrequest.cpp
+        llmrequest.h
         mainwindow.cpp
         mainwindow.h
         mainwindow.ui
-        searchableselectbox.cpp
-        searchableselectbox.h
-        modelselectbox.cpp
-        modelselectbox.h
-        fontselectbox.cpp
-        fontselectbox.h
+        markdownview.cpp
+        markdownview.h
         modelinfo.h
         modellistloader.cpp
         modellistloader.h
-        configstore.cpp
-        configstore.h
+        modelselectbox.cpp
+        modelselectbox.h
+        screenutils.h
+        searchableselectbox.cpp
+        searchableselectbox.h
         taskwidget.cpp
         taskwidget.h
         taskwidget.ui
-        hotkeymanager.cpp
-        hotkeymanager.h
         taskwindow.cpp
         taskwindow.h
 )
 
-# ресурс Windows-иконки
-set(app_icon_resource_windows "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.rc")
-# Qt-ресурсы
-set(main_resources "${CMAKE_CURRENT_SOURCE_DIR}/resources/resources.qrc")
-
-if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
-    qt_add_executable(DesktopLLMHelper
-            MANUAL_FINALIZATION
-            ${PROJECT_SOURCES}
-            ${app_icon_resource_windows}
-            ${main_resources}
-    )
-else()
-    add_executable(DesktopLLMHelper
-            ${PROJECT_SOURCES}
-            ${main_resources}
-    )
-endif()
-
-target_link_libraries(DesktopLLMHelper
-        PRIVATE
-        Qt${QT_VERSION_MAJOR}::Widgets
-        Qt${QT_VERSION_MAJOR}::Network
+target_link_libraries(DesktopLLMHelperCore
+        PUBLIC
+        Qt6::Widgets
+        Qt6::Network
         user32
+        crypt32
 )
 
-target_include_directories(DesktopLLMHelper PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(DesktopLLMHelperCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-# Для MSVC: обеспечить корректное значение __cplusplus
 if(MSVC)
-    target_compile_options(DesktopLLMHelper PRIVATE "/permissive-" "/Zc:__cplusplus")
+    # Для MSVC: обеспечить корректное значение __cplusplus
+    target_compile_options(DesktopLLMHelperCore PUBLIC "/permissive-" "/Zc:__cplusplus")
+else()
+    target_compile_options(DesktopLLMHelperCore PRIVATE -Wall -Wextra)
 endif()
+
+qt_add_executable(DesktopLLMHelper
+        MANUAL_FINALIZATION
+        main.cpp
+        resources/app.rc
+        resources/resources.qrc
+)
+
+target_link_libraries(DesktopLLMHelper PRIVATE DesktopLLMHelperCore)
 
 set_target_properties(DesktopLLMHelper PROPERTIES
         WIN32_EXECUTABLE TRUE
@@ -85,6 +90,15 @@ install(TARGETS DesktopLLMHelper
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
-if(QT_VERSION_MAJOR EQUAL 6)
-    qt_finalize_executable(DesktopLLMHelper)
+qt_finalize_executable(DesktopLLMHelper)
+
+option(DESKTOPLLMHELPER_BUILD_TESTS "Build unit tests" ON)
+if(DESKTOPLLMHELPER_BUILD_TESTS)
+    find_package(Qt6 QUIET COMPONENTS Test)
+    if(Qt6Test_FOUND)
+        enable_testing()
+        add_subdirectory(tests)
+    else()
+        message(STATUS "Qt6::Test not found, unit tests are disabled.")
+    endif()
 endif()

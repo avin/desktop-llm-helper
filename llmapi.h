@@ -1,0 +1,86 @@
+#ifndef LLMAPI_H
+#define LLMAPI_H
+
+#include <QByteArray>
+#include <QDateTime>
+#include <QJsonObject>
+#include <QList>
+#include <QNetworkProxy>
+#include <QNetworkReply>
+#include <QString>
+#include <QUrl>
+
+#include "configstore.h"
+#include "modelinfo.h"
+
+// Чистые функции протокола OpenAI-совместимого API. Без UI и без сетевого ввода-вывода,
+// поэтому покрываются юнит-тестами.
+namespace LlmApi {
+
+struct ChatMessage {
+    QString role;
+    QString content;
+};
+
+// Строит URL эндпоинта. Принимает базовый адрес с полным путем эндпоинта или без схемы.
+QUrl buildApiUrl(const QString &baseUrl, const QString &endpoint);
+
+// Разбирает строку прокси: "host:port", "http://user:pass@host:port", "socks5://host:port".
+// Пустая строка означает прямое соединение.
+QNetworkProxy proxyFromText(const QString &text, bool *ok = nullptr);
+
+QByteArray authorizationHeader(const QString &apiKey);
+QString applyCharLimit(const QString &text, int maxChars);
+QString resolveModelName(const TaskDefinition &task, const AppSettings &settings);
+QJsonObject buildChatRequestBody(const QList<ChatMessage> &messages,
+                                 const TaskDefinition &task,
+                                 const AppSettings &settings,
+                                 bool stream);
+
+// Текст ответа из нестримингового JSON chat/completions.
+QString extractCompletionText(const QByteArray &body, QString *finishReason = nullptr);
+// Сообщение об ошибке из тела ответа провайдера; пустая строка, если его нет.
+QString extractErrorMessage(const QByteArray &body);
+
+ModelInfoList parseModelList(const QByteArray &body, bool *ok = nullptr);
+
+// Исправление тела запроса по ошибке провайдера о неподдерживаемом параметре.
+// Например, reasoning-модели OpenAI отклоняют max_tokens (нужен max_completion_tokens)
+// и temperature, отличную от значения по умолчанию.
+// Формат исправления: "rename:<old>:<new>" или "remove:<name>". Пустая строка, если исправить нечего.
+QString parameterFixForError(const QString &errorMessage, const QByteArray &body);
+QByteArray applyParameterFixes(const QByteArray &body, const QStringList &fixes);
+// Ключ, под которым запоминаются исправления: один и тот же эндпоинт и модель.
+QString parameterFixKey(const QUrl &url, const QByteArray &body);
+
+bool isRetryableHttpStatus(int statusCode);
+bool isRetryableNetworkError(QNetworkReply::NetworkError error);
+// Задержка перед повтором номер attempt (с 1). -1, если сервер просит ждать слишком долго.
+int retryDelayMs(int attempt, int baseDelayMs, const QByteArray &retryAfterHeader,
+                 const QDateTime &now = QDateTime::currentDateTimeUtc());
+
+// Инкрементальный разбор Server-Sent Events от chat/completions со stream=true.
+class SseStreamParser {
+public:
+    struct Event {
+        QString delta;
+        QString finishReason;
+        QString error;
+        bool done = false;
+    };
+
+    QList<Event> feed(const QByteArray &chunk);
+    QList<Event> finish();
+    bool sawStreamFormat() const { return streamFormat; }
+    void reset();
+
+private:
+    bool parseLine(const QByteArray &line, Event *event);
+
+    QByteArray buffer;
+    bool streamFormat = false;
+};
+
+} // namespace LlmApi
+
+#endif // LLMAPI_H
