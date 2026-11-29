@@ -18,7 +18,7 @@ directly back into your workflow or displayed in an interactive chat dialog.
     - **Insert Mode**: Automatically paste LLM responses directly into the active application
     - **Dialog Mode**: View responses in a dedicated chat window with conversation history
 - **Clipboard integration**: Seamlessly captures selected text and returns results via system clipboard
-- **Multiple LLM provider support**: Works with OpenAI-compatible API endpoints
+- **Multiple LLM providers**: Add several OpenAI-compatible providers, pick a default provider and model, and override both per task
 
 ## How It Works
 
@@ -52,11 +52,11 @@ directly back into your workflow or displayed in an interactive chat dialog.
 
    ![Tray icon in the system tray](.github/img/icon-small.png)
 
-2. Configure the LLM connection (API base URL, API key, hotkey), then save the settings.
+2. On the **Providers** tab, add your LLM providers (API base URL, API key, proxy). On **General Settings**, choose the default provider and model and the hotkey. Settings are saved automatically.
 
    ![Main settings window](.github/img/main.png)
 
-3. Open **Tasks** and create the tasks you want to run (prompt, model, response mode).
+3. Open **Tasks** and create the tasks you want to run (prompt, default or custom provider and model, response mode).
 
    ![Tasks configuration](.github/img/task.png)
 

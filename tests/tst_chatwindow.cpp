@@ -42,10 +42,14 @@ private:
 
     ChatWindow *createWindow(const QString &prompt = QStringLiteral("You are a test."),
                              bool waitForQuestion = false) {
+        ProviderDefinition provider;
+        provider.id = QStringLiteral("test");
+        provider.apiEndpoint = server->baseUrl();
+        provider.apiKey = QStringLiteral("key");
         AppSettings settings;
-        settings.apiEndpoint = server->baseUrl();
-        settings.apiKey = QStringLiteral("key");
-        settings.modelName = QStringLiteral("test-model");
+        settings.providers = {provider};
+        settings.defaultModel.providerId = provider.id;
+        settings.defaultModel.modelName = QStringLiteral("test-model");
         TaskDefinition task;
         task.prompt = prompt;
         task.insertMode = false;

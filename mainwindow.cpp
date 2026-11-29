@@ -7,6 +7,8 @@
 #include "fontselectbox.h"
 #include "modelselectbox.h"
 #include "modellistloader.h"
+#include "modelsetupwidget.h"
+#include "providerswidget.h"
 #include "llmapi.h"
 #include "llmrequest.h"
 
@@ -53,7 +55,6 @@
 
 namespace {
 constexpr const char kAddTabMarker[] = "add_tab";
-constexpr const char kDefaultModelLabel[] = "Default";
 // Список моделей кэшируется, но не навсегда: провайдеры добавляют новые модели.
 constexpr qint64 kModelListCacheTtlMs = 10 * 60 * 1000;
 
@@ -294,16 +295,18 @@ MainWindow::MainWindow(QWidget *parent)
       , trayIcon(nullptr)
       , modelListLoader(new ModelListLoader(this))
       , nextModelRequestId(0)
-      , hasCachedModelList(false) {
+      , providersWidget(nullptr)
+      , defaultModelWidget(nullptr) {
     qRegisterMetaType<ModelInfoList>("ModelInfoList");
     ui->setupUi(this);
     // Include application name in the window title
     setWindowTitle(QCoreApplication::applicationName() + " - " + tr("Settings"));
-    ui->modelSelectBoxModelName->setEmptyLabel(tr("Not selected"));
-    ui->pushButtonModelParameters->setEnabled(false);
     ui->lineEditMaxChars->setValidator(new QIntValidator(0, 100000000, ui->lineEditMaxChars));
-    ui->lineEditProxy->setPlaceholderText(
-        tr("Direct connection (e.g. host:8080 or socks5://user:pass@host:1080)"));
+
+    providersWidget = new ProvidersWidget(ui->tabProviders);
+    ui->verticalLayoutProviders->addWidget(providersWidget);
+    defaultModelWidget = new ModelSetupWidget(ui->groupBoxDefaultModel);
+    ui->verticalLayoutDefaultModel->addWidget(defaultModelWidget);
 
     auto *oldTabs = ui->tasksTabWidget;
     auto *newTabs = new TaskTabWidget(ui->tab_2);
@@ -330,39 +333,22 @@ MainWindow::MainWindow(QWidget *parent)
             this, &MainWindow::handleTaskTabClicked);
     ensureAddTab();
 
-    connect(ui->lineEditApiEndpoint, &QLineEdit::textChanged, this, [this]() {
-        if (loadingConfig)
-            return;
-        defaultModelParameters = QJsonObject();
-        for (int i = 0; i < ui->tasksTabWidget->count(); ++i) {
-            if (auto *task = qobject_cast<TaskWidget *>(ui->tasksTabWidget->widget(i)))
-                task->setModelParameters(QJsonObject());
-        }
+    connect(providersWidget, &ProvidersWidget::providersChanged, this, [this]() {
+        refreshProviderChoices();
         saveConfig();
     });
-    connect(ui->modelSelectBoxModelName, &ModelSelectBox::currentModelChanged,
-            this, [this](const QString &modelId) {
-                defaultModelParameters = QJsonObject();
-                ui->pushButtonModelParameters->setEnabled(!modelId.isEmpty());
-                for (int i = 0; i < ui->tasksTabWidget->count(); ++i) {
-                    if (auto *task = qobject_cast<TaskWidget *>(ui->tasksTabWidget->widget(i)))
-                        task->setDefaultModel(modelId);
-                }
-                saveConfig();
-            });
-    connect(ui->pushButtonModelParameters, &QPushButton::clicked, this, [this]() {
-        editModelParameters(nullptr);
+    connect(providersWidget, &ProvidersWidget::endpointChanged,
+            this, &MainWindow::clearModelParametersForProvider);
+    connect(providersWidget, &ProvidersWidget::testRequested, this, &MainWindow::testProvider);
+    connect(providersWidget, &ProvidersWidget::removeRequested, this, &MainWindow::requestRemoveProvider);
+    connectModelSetup(defaultModelWidget);
+    connect(defaultModelWidget, &ModelSetupWidget::changed, this, [this]() {
+        refreshTaskDefaults();
+        saveConfig();
     });
-    connect(ui->lineEditApiKey, &QLineEdit::textChanged, this, &MainWindow::saveConfig);
-    // Ширина не меняется при смене текста на "Testing...": кнопка не прыгает.
-    ui->pushButtonTestConnection->setMinimumWidth(ui->pushButtonTestConnection->sizeHint().width());
-    connect(ui->pushButtonTestConnection, &QPushButton::clicked, this, &MainWindow::testConnection);
-    connect(ui->lineEditProxy, &QLineEdit::textChanged, this, &MainWindow::saveConfig);
     connect(ui->lineEditHotkey, &QLineEdit::textChanged, this, &MainWindow::saveConfig);
     connect(ui->lineEditMaxChars, &QLineEdit::textChanged, this, &MainWindow::saveConfig);
     connect(ui->pushButtonChatFonts, &QPushButton::clicked, this, &MainWindow::editChatFonts);
-    connect(ui->modelSelectBoxModelName, &ModelSelectBox::modelsReloadRequested,
-            this, &MainWindow::requestModelList);
     connect(ui->pushButtonExportSettings, &QPushButton::clicked,
             this, &MainWindow::exportSettings);
     connect(ui->pushButtonImportSettings, &QPushButton::clicked,
@@ -439,7 +425,8 @@ void MainWindow::loadConfig() {
     }
 
     AppConfig config;
-    if (!ConfigStore::loadFromFile(path, &config)) {
+    bool converted = false;
+    if (!ConfigStore::loadFromFile(path, &config, &converted)) {
         // Поврежденный файл сохраняется рядом, чтобы пользователь мог восстановить данные вручную.
         const QString backupPath = path + QStringLiteral(".broken-")
             + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
@@ -464,10 +451,20 @@ void MainWindow::loadConfig() {
         return;
     }
 
+    if (converted) {
+        // Конвертация в новый формат необратима: исходный файл сохраняется рядом.
+        const QString backupPath = path + QStringLiteral(".v1-backup");
+        if (!QFile::exists(backupPath))
+            QFile::copy(path, backupPath);
+    }
+
     loadingConfig = true;
     applyConfig(config);
     loadingConfig = false;
-    updateHotkeys(config);
+    if (converted)
+        saveConfig();
+    else
+        updateHotkeys(config);
 }
 
 void MainWindow::saveConfig() {
@@ -585,13 +582,11 @@ void MainWindow::removeTaskWidget(TaskWidget *task) {
 }
 
 void MainWindow::applyConfig(const AppConfig &config) {
-    ui->lineEditApiEndpoint->setText(config.settings.apiEndpoint);
-    ui->lineEditApiKey->setText(config.settings.apiKey);
-    ui->lineEditProxy->setText(config.settings.proxy);
+    providersWidget->setProviders(config.settings.providers);
+    defaultModelWidget->setProviders(config.settings.providers);
+    defaultModelWidget->setSetup(config.settings.defaultModel);
     ui->lineEditHotkey->setText(config.settings.hotkey);
     ui->lineEditMaxChars->setText(QString::number(config.settings.maxChars));
-    setDefaultModel(config.settings.modelName);
-    defaultModelParameters = config.settings.modelParameters;
     chatFonts = config.settings.chatFonts;
     emit chatFontsChanged(chatFonts);
 
@@ -607,11 +602,8 @@ void MainWindow::applyConfig(const AppConfig &config) {
 
 AppConfig MainWindow::buildConfigFromUi() const {
     AppConfig config;
-    config.settings.apiEndpoint = ui->lineEditApiEndpoint->text();
-    config.settings.modelName = currentDefaultModel();
-    config.settings.modelParameters = defaultModelParameters;
-    config.settings.apiKey = ui->lineEditApiKey->text();
-    config.settings.proxy = ui->lineEditProxy->text();
+    config.settings.providers = providersWidget->providers();
+    config.settings.defaultModel = defaultModelWidget->setup();
     config.settings.hotkey = ui->lineEditHotkey->text();
     config.settings.maxChars = ui->lineEditMaxChars->text().toInt();
     config.settings.chatFonts = chatFonts;
@@ -639,7 +631,9 @@ QList<QPointer<TaskWidget>> MainWindow::currentTaskWidgets() const {
 
 void MainWindow::addTaskTab(const TaskDefinition &definition, bool makeCurrent) {
     auto *task = new TaskWidget;
-    task->setDefaultModel(currentDefaultModel());
+    task->setProviders(providersWidget->providers());
+    const ModelSetup defaultSetup = defaultModelWidget->setup();
+    task->setDefaultModel(defaultSetup, modelSummary(defaultSetup));
     task->applyDefinition(definition);
     connectTaskSignals(task);
 
@@ -658,11 +652,7 @@ void MainWindow::connectTaskSignals(TaskWidget *task) {
     connect(task, &TaskWidget::configChanged, this, [this, task]() {
         updateTaskTabTitle(task);
     });
-    connect(task, &TaskWidget::refreshModelsRequested,
-            this, &MainWindow::requestModelList);
-    connect(task, &TaskWidget::modelParametersRequested, this, [this, task]() {
-        editModelParameters(task);
-    });
+    connectModelSetup(task->customModelWidget());
 }
 
 void MainWindow::updateTaskTabTitle(TaskWidget *task) {
@@ -721,21 +711,91 @@ void MainWindow::ensureAddTabLast() {
         ui->tasksTabWidget->tabBar()->moveTab(addIndex, lastIndex);
 }
 
-QString MainWindow::currentDefaultModel() const {
-    return ui->modelSelectBoxModelName->currentModel();
+ProviderDefinition MainWindow::providerById(const QString &id) const {
+    const QList<ProviderDefinition> providers = providersWidget->providers();
+    for (const ProviderDefinition &provider : providers) {
+        if (provider.id == id)
+            return provider;
+    }
+    return ProviderDefinition();
 }
 
-void MainWindow::setDefaultModel(const QString &defaultModel) {
-    QString normalized = defaultModel.trimmed();
-    if (normalized == QLatin1String(kDefaultModelLabel))
-        normalized.clear();
-    ui->modelSelectBoxModelName->setCurrentModel(normalized);
-    ui->pushButtonModelParameters->setEnabled(!normalized.isEmpty());
+QString MainWindow::modelSummary(const ModelSetup &setup) const {
+    const QString provider = providerById(setup.providerId).name;
+    const QString model = setup.modelName.isEmpty() ? tr("model not selected") : setup.modelName;
+    const QString separator = QStringLiteral(" %1 ").arg(QChar(0x00B7));
+    return QStringList{provider, model, tr("%1 tokens").arg(setup.maxTokens),
+                       tr("t=%1").arg(setup.temperature)}.join(separator);
 }
 
-void MainWindow::requestModelList(ModelSelectBox *target, int generation) {
+void MainWindow::refreshProviderChoices() {
+    const QList<ProviderDefinition> providers = providersWidget->providers();
+    defaultModelWidget->setProviders(providers);
+    for (const QPointer<TaskWidget> &task : currentTaskWidgets())
+        task->setProviders(providers);
+    refreshTaskDefaults();
+}
+
+void MainWindow::refreshTaskDefaults() {
+    const ModelSetup setup = defaultModelWidget->setup();
+    const QString summary = modelSummary(setup);
+    for (const QPointer<TaskWidget> &task : currentTaskWidgets())
+        task->setDefaultModel(setup, summary);
+}
+
+void MainWindow::connectModelSetup(ModelSetupWidget *widget) {
+    connect(widget, &ModelSetupWidget::modelsReloadRequested, this,
+            [this, widget](ModelSelectBox *target, int generation) {
+                requestModelList(widget->setup().providerId, target, generation);
+            });
+    connect(widget, &ModelSetupWidget::modelParametersRequested, this, [this, widget]() {
+        editModelParameters(widget);
+    });
+    connect(widget, &ModelSetupWidget::testRequested, this, [this, widget]() {
+        testModelSetup(widget);
+    });
+}
+
+void MainWindow::clearModelParametersForProvider(const QString &providerId) {
+    QList<ModelSetupWidget *> widgets{defaultModelWidget};
+    for (const QPointer<TaskWidget> &task : currentTaskWidgets())
+        widgets.append(task->customModelWidget());
+    for (ModelSetupWidget *widget : widgets) {
+        if (widget->setup().providerId == providerId)
+            widget->setModelParameters(QJsonObject());
+    }
+    refreshTaskDefaults();
+}
+
+void MainWindow::requestRemoveProvider(const QString &providerId) {
+    const ProviderDefinition provider = providerById(providerId);
+    QStringList users;
+    if (defaultModelWidget->setup().providerId == providerId)
+        users.append(tr("Default model"));
+    for (const QPointer<TaskWidget> &task : currentTaskWidgets()) {
+        if (task->usesCustomModel() && task->customModelWidget()->setup().providerId == providerId)
+            users.append(task->name().isEmpty() ? tr("<Unnamed>") : task->name());
+    }
+
+    if (!users.isEmpty()) {
+        QMessageBox::information(this, tr("Remove Provider"),
+                                 tr("Provider \"%1\" is used by: %2.\n"
+                                    "Switch them to another provider first.")
+                                     .arg(provider.name, users.join(QStringLiteral(", "))));
+        return;
+    }
+    if (QMessageBox::question(this, tr("Remove Provider"),
+                              tr("Do you want to remove provider \"%1\"?").arg(provider.name),
+                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+    providersWidget->removeProvider(providerId);
+}
+
+void MainWindow::requestModelList(const QString &providerId, ModelSelectBox *target, int generation) {
     QPointer<ModelSelectBox> targetSelector(target);
-    loadModelList([targetSelector, generation](const ModelInfoList &models, const QString &error) {
+    loadModelList(providerById(providerId),
+                  [targetSelector, generation](const ModelInfoList &models, const QString &error) {
         if (!targetSelector || targetSelector->currentReloadGeneration() != generation)
             return;
         if (error.isEmpty())
@@ -745,22 +805,22 @@ void MainWindow::requestModelList(ModelSelectBox *target, int generation) {
     });
 }
 
-void MainWindow::loadModelList(ModelListCallback callback) {
-    const ModelListRequestParams params{
-        ui->lineEditApiEndpoint->text().trimmed(),
-        ui->lineEditApiKey->text().trimmed(),
-        ui->lineEditProxy->text().trimmed()
-    };
+void MainWindow::loadModelList(const ProviderDefinition &provider, ModelListCallback callback) {
+    const QString baseUrl = provider.apiEndpoint.trimmed();
+    const QString apiKey = provider.apiKey.trimmed();
+    const QString proxy = provider.proxy.trimmed();
+    const QString cacheKey = baseUrl + QLatin1Char('\n') + apiKey + QLatin1Char('\n') + proxy;
 
-    if (hasCachedModelList && cachedModelListParams == params
-        && cachedModelListAge.isValid() && cachedModelListAge.elapsed() < kModelListCacheTtlMs) {
-        callback(cachedModelList, QString());
+    const auto cached = cachedModelLists.constFind(cacheKey);
+    if (cached != cachedModelLists.cend() && cached->age.isValid()
+        && cached->age.elapsed() < kModelListCacheTtlMs) {
+        callback(cached->models, QString());
         return;
     }
 
     const int requestId = ++nextModelRequestId;
-    pendingModelRequests.insert(requestId, PendingModelRequest{params, std::move(callback)});
-    modelListLoader->loadModels(requestId, params.baseUrl, params.apiKey, params.proxyText);
+    pendingModelRequests.insert(requestId, PendingModelRequest{cacheKey, std::move(callback)});
+    modelListLoader->loadModels(requestId, baseUrl, apiKey, proxy);
 }
 
 void MainWindow::handleModelListLoaded(int requestId, const ModelInfoList &models) {
@@ -768,10 +828,9 @@ void MainWindow::handleModelListLoaded(int requestId, const ModelInfoList &model
         return;
 
     const PendingModelRequest request = pendingModelRequests.take(requestId);
-    hasCachedModelList = true;
-    cachedModelListParams = request.params;
-    cachedModelList = models;
-    cachedModelListAge.start();
+    CachedModelList &cached = cachedModelLists[request.cacheKey];
+    cached.models = models;
+    cached.age.start();
 
     request.callback(models, QString());
 }
@@ -784,41 +843,54 @@ void MainWindow::handleModelListFailed(int requestId, const QString &message) {
     request.callback(ModelInfoList(), message);
 }
 
-void MainWindow::testConnection() {
-    const AppSettings settings = buildConfigFromUi().settings;
-    ui->pushButtonTestConnection->setEnabled(false);
-    ui->pushButtonTestConnection->setText(tr("Testing..."));
+void MainWindow::testProvider(const ProviderDefinition &provider) {
+    providersWidget->setTesting(true);
+    loadModelList(provider, [this](const ModelInfoList &models, const QString &error) {
+        providersWidget->setTesting(false);
+        if (!error.isEmpty())
+            showConnectionTestResult(false, error);
+        else
+            showConnectionTestResult(true, tr("Connected. Models available: %1.").arg(models.size()));
+    });
+}
 
-    const QString model = LlmApi::resolveModelName(TaskDefinition(), settings);
-    if (model.isEmpty()) {
+void MainWindow::testModelSetup(ModelSetupWidget *target) {
+    const ModelSetup setup = target->setup();
+    const ProviderDefinition provider = providerById(setup.providerId);
+    QPointer<ModelSetupWidget> widget(target);
+    target->setTesting(true);
+
+    if (setup.modelName.isEmpty()) {
         // Без модели запрос к чату не отправить: проверяем адрес, ключ и прокси списком моделей.
-        loadModelList([this](const ModelInfoList &models, const QString &error) {
+        loadModelList(provider, [this, widget](const ModelInfoList &models, const QString &error) {
+            if (widget)
+                widget->setTesting(false);
             if (!error.isEmpty()) {
-                finishConnectionTest(false, error);
+                showConnectionTestResult(false, error);
                 return;
             }
-            finishConnectionTest(true, tr("Connected. Models available: %1.\n"
-                                          "Select a default model to also check a chat request.")
-                                           .arg(models.size()));
+            showConnectionTestResult(true, tr("Connected. Models available: %1.\n"
+                                              "Select a model to also check a chat request.")
+                                               .arg(models.size()));
         });
         return;
     }
 
     auto *request = new LlmRequest(this);
-    connect(request, &LlmRequest::finished, this, [this, request, model](const LlmRequest::Result &result) {
+    connect(request, &LlmRequest::finished, this,
+            [this, request, widget, model = setup.modelName](const LlmRequest::Result &result) {
         request->deleteLater();
+        if (widget)
+            widget->setTesting(false);
         if (result.status == LlmRequest::Status::Success)
-            finishConnectionTest(true, tr("Connected. Model \"%1\" replied.").arg(model));
+            showConnectionTestResult(true, tr("Connected. Model \"%1\" replied.").arg(model));
         else
-            finishConnectionTest(false, result.errorMessage);
+            showConnectionTestResult(false, result.errorMessage);
     });
-    request->start(LlmRequest::connectionTestOptions(settings));
+    request->start(LlmRequest::connectionTestOptions(provider, setup));
 }
 
-void MainWindow::finishConnectionTest(bool ok, const QString &message) {
-    ui->pushButtonTestConnection->setEnabled(true);
-    ui->pushButtonTestConnection->setText(tr("Test Connection"));
-
+void MainWindow::showConnectionTestResult(bool ok, const QString &message) {
     // Немодальное окно: результат приходит из обработчика сетевого ответа.
     auto *box = new QMessageBox(ok ? QMessageBox::Information : QMessageBox::Warning,
                                 tr("Test Connection"),
@@ -870,14 +942,13 @@ void MainWindow::editChatFonts() {
     dialog->open();
 }
 
-void MainWindow::editModelParameters(TaskWidget *task) {
-    const QString modelId = task ? task->effectiveModelName() : currentDefaultModel();
+void MainWindow::editModelParameters(ModelSetupWidget *target) {
+    const ModelSetup setup = target->setup();
+    const QString modelId = setup.modelName;
     if (modelId.isEmpty())
         return;
 
-    const QJsonObject saved = task ? task->modelParameters() : defaultModelParameters;
-    const bool inherits = task && task->modelName().isEmpty();
-    const QJsonObject inherited = inherits ? defaultModelParameters : QJsonObject();
+    const QJsonObject saved = setup.modelParameters;
     auto *dialog = new QDialog(this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(tr("Model Parameters"));
@@ -893,9 +964,9 @@ void MainWindow::editModelParameters(TaskWidget *task) {
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
     dialog->open();
 
-    loadModelList([this, dialog = QPointer<QDialog>(dialog), layout, status, buttons, ok,
-                   modelId, saved, inherits, inherited,
-                   task = QPointer<TaskWidget>(task), taskScope = task != nullptr]
+    loadModelList(providerById(setup.providerId),
+                  [this, dialog = QPointer<QDialog>(dialog), layout, status, buttons, ok,
+                   modelId, saved, target = QPointer<ModelSetupWidget>(target)]
                   (const ModelInfoList &models, const QString &error) {
         if (!dialog)
             return;
@@ -913,15 +984,9 @@ void MainWindow::editModelParameters(TaskWidget *task) {
         }
 
         int row = 1;
-        auto unsetLabel = [&](const QString &value) {
-            if (!inherits)
-                return tr("Provider default");
-            return value.isEmpty() ? tr("Inherit from General Settings") : tr("Inherit (%1)").arg(value);
-        };
-        auto addChoice = [&](const QString &label, const QStringList &values,
-                             const QString &value, const QString &inheritedValue) {
+        auto addChoice = [&](const QString &label, const QStringList &values, const QString &value) {
             auto *choice = new QComboBox(dialog);
-            choice->addItem(unsetLabel(inheritedValue));
+            choice->addItem(tr("Provider default"));
             choice->addItems(values);
             choice->setCurrentIndex(qMax(0, choice->findText(value)));
             layout->insertRow(row++, label, choice);
@@ -937,14 +1002,12 @@ void MainWindow::editModelParameters(TaskWidget *task) {
                     ? parameters.value("reasoning").toObject().value("effort").toString()
                     : parameters.value("reasoning_effort").toString();
             };
-            effort = addChoice(tr("Reasoning effort"), model.reasoningEfforts,
-                               reasoningEffort(saved), reasoningEffort(inherited));
+            effort = addChoice(tr("Reasoning effort"), model.reasoningEfforts, reasoningEffort(saved));
         }
 
         QComboBox *verbosity = nullptr;
         if (model.supportedParameters.contains("verbosity")) {
-            verbosity = addChoice(tr("Verbosity"), {"low", "medium", "high"},
-                                  saved.value("verbosity").toString(), inherited.value("verbosity").toString());
+            verbosity = addChoice(tr("Verbosity"), {"low", "medium", "high"}, saved.value("verbosity").toString());
         }
 
         QHash<QString, QLineEdit *> numbers;
@@ -965,9 +1028,7 @@ void MainWindow::editModelParameters(TaskWidget *task) {
             locale.setNumberOptions(QLocale::RejectGroupSeparator);
             validator->setLocale(locale);
             edit->setValidator(validator);
-            const QJsonValue inheritedValue = inherited.value(key);
-            edit->setPlaceholderText(unsetLabel(inheritedValue.isDouble()
-                ? QString::number(inheritedValue.toDouble()) : QString()));
+            edit->setPlaceholderText(tr("Provider default"));
             const QJsonValue value = saved.value(key);
             if (value.isDouble())
                 edit->setText(isTopP ? QString::number(value.toDouble(), 'f', 6)
@@ -999,8 +1060,8 @@ void MainWindow::editModelParameters(TaskWidget *task) {
             updateOk();
         }
         connect(buttons, &QDialogButtonBox::accepted, dialog,
-                [this, dialog, effort, verbosity, useReasoningObject, numbers, task, taskScope]() {
-            if (taskScope && !task) {
+                [this, dialog, effort, verbosity, useReasoningObject, numbers, target]() {
+            if (!target) {
                 dialog->reject();
                 return;
             }
@@ -1018,10 +1079,8 @@ void MainWindow::editModelParameters(TaskWidget *task) {
                 if (!it.value()->text().isEmpty())
                     parameters.insert(it.key(), it.value()->text().toDouble());
             }
-            if (task)
-                task->setModelParameters(parameters);
-            else
-                defaultModelParameters = parameters;
+            target->setModelParameters(parameters);
+            refreshTaskDefaults();
             saveConfig();
             dialog->accept();
         });

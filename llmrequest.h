@@ -45,11 +45,16 @@ public:
     ~LlmRequest() override;
 
     static Options chatCompletionOptions(const QList<LlmApi::ChatMessage> &messages,
+                                         const ProviderDefinition &provider,
+                                         const ModelSetup &setup,
+                                         bool stream);
+    // Запрос задачи: провайдер и модель берутся из ее настройки (своей или по умолчанию).
+    static Options chatCompletionOptions(const QList<LlmApi::ChatMessage> &messages,
                                          const TaskDefinition &task,
                                          const AppSettings &settings,
                                          bool stream);
-    // Проверка подключения из настроек: одна попытка без повторов и короткий таймаут.
-    static Options connectionTestOptions(const AppSettings &settings);
+    // Проверка подключения: одна попытка без повторов и короткий таймаут.
+    static Options connectionTestOptions(const ProviderDefinition &provider, const ModelSetup &setup);
 
     void start(const Options &options);
     void cancel();

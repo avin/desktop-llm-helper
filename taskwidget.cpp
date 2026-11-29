@@ -1,22 +1,23 @@
 #include "taskwidget.h"
 #include "ui_taskwidget.h"
-#include "configstore.h"
-#include "modelselectbox.h"
+#include "modelsetupwidget.h"
+#include <QButtonGroup>
+#include <QGridLayout>
 #include <QLabel>
 #include <QPalette>
 #include <QFrame>
 #include <QLineEdit>
 #include <QTextEdit>
 #include <QRadioButton>
-#include <QSpinBox>
-#include <QDoubleSpinBox>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QPushButton>
 
+#include <algorithm>
+
 namespace {
-constexpr const char kDefaultModelLabel[] = "Default";
 constexpr int kPromptHelpWidth = 400;
+constexpr int kCustomModelIndent = 20;
 }
 
 TaskWidget::TaskWidget(QWidget *parent)
@@ -39,25 +40,53 @@ TaskWidget::TaskWidget(QWidget *parent)
     connect(ui->radioWindow, &QRadioButton::toggled, ui->checkBoxWaitForQuestion, &QCheckBox::setVisible);
     connect(ui->checkBoxWaitForQuestion, &QCheckBox::toggled, this, &TaskWidget::configChanged);
 
-    connect(ui->spinBoxMaxTokens, QOverload<int>::of(&QSpinBox::valueChanged),
-            this, &TaskWidget::configChanged);
-    connect(ui->doubleSpinBoxTemperature, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
-            this, &TaskWidget::configChanged);
-    ui->modelSelectBoxModel->setEmptyLabel(tr(kDefaultModelLabel));
-    ui->pushButtonModelParameters->setEnabled(false);
-    connect(ui->modelSelectBoxModel, &ModelSelectBox::currentModelChanged,
-            this, [this]() {
-                selectedModelParameters = QJsonObject();
-                ui->pushButtonModelParameters->setEnabled(!effectiveModelName().isEmpty());
-                emit configChanged();
-            });
-    connect(ui->modelSelectBoxModel, &ModelSelectBox::modelsReloadRequested,
-            this, &TaskWidget::refreshModelsRequested);
-    connect(ui->pushButtonModelParameters, &QPushButton::clicked,
-            this, &TaskWidget::modelParametersRequested);
+    createModelBlock();
+}
 
-    ui->horizontalLayoutModel->setStretch(0, 0);
-    ui->horizontalLayoutModel->setStretch(1, 1);
+void TaskWidget::createModelBlock() {
+    auto *block = new QGridLayout;
+    block->setHorizontalSpacing(6);
+    block->setColumnStretch(2, 1);
+    radioDefaultModel = new QRadioButton(tr("Default"), this);
+    radioCustomModel = new QRadioButton(tr("Custom"), this);
+    // Своя группа: иначе переключатели модели были бы взаимоисключающими с режимом ответа.
+    auto *group = new QButtonGroup(this);
+    group->addButton(radioDefaultModel);
+    group->addButton(radioCustomModel);
+    radioDefaultModel->setChecked(true);
+
+    defaultModelSummary = new QLabel(this);
+    defaultModelSummary->setTextFormat(Qt::PlainText);
+    defaultModelSummary->setForegroundRole(QPalette::PlaceholderText);
+    defaultModelSummary->setToolTip(tr("Change the default model in General Settings"));
+
+    customModel = new ModelSetupWidget(this);
+    customModel->setVisible(false);
+    auto *customRow = new QHBoxLayout;
+    customRow->setContentsMargins(kCustomModelIndent, 0, 0, 0);
+    customRow->addWidget(customModel);
+
+    block->addWidget(new QLabel(tr("Model:"), this), 0, 0);
+    block->addWidget(radioDefaultModel, 0, 1);
+    block->addWidget(defaultModelSummary, 0, 2);
+    block->addWidget(radioCustomModel, 1, 1);
+    block->addLayout(customRow, 2, 1, 1, 2);
+
+    const int promptIndex = ui->verticalLayout->indexOf(ui->textEditPrompt);
+    ui->verticalLayout->insertLayout(promptIndex + 1, block);
+
+    connect(radioCustomModel, &QRadioButton::toggled, this, &TaskWidget::handleCustomModelToggled);
+    connect(customModel, &ModelSetupWidget::changed, this, &TaskWidget::configChanged);
+}
+
+void TaskWidget::handleCustomModelToggled(bool custom) {
+    // Первое переключение на свою модель начинается с копии модели по умолчанию.
+    if (custom && !customModelFilled) {
+        customModel->setSetup(defaultSetup);
+        customModelFilled = true;
+    }
+    customModel->setVisible(custom);
+    emit configChanged();
 }
 
 TaskWidget::~TaskWidget() {
@@ -108,19 +137,6 @@ QString TaskWidget::prompt() const {
     return ui->textEditPrompt->toPlainText();
 }
 
-QString TaskWidget::modelName() const {
-    return ui->modelSelectBoxModel->currentModel();
-}
-
-QString TaskWidget::effectiveModelName() const {
-    const QString selectedModel = modelName();
-    return selectedModel.isEmpty() ? defaultModelName : selectedModel;
-}
-
-QJsonObject TaskWidget::modelParameters() const {
-    return selectedModelParameters;
-}
-
 bool TaskWidget::insertMode() const {
     return ui->radioInsert->isChecked();
 }
@@ -133,31 +149,6 @@ void TaskWidget::setPrompt(const QString &prompt) {
     ui->textEditPrompt->setPlainText(prompt);
 }
 
-void TaskWidget::setModelName(const QString &modelName) {
-    QString normalized = modelName;
-    if (normalized == QLatin1String(kDefaultModelLabel))
-        normalized.clear();
-
-    ui->modelSelectBoxModel->setCurrentModel(normalized);
-    ui->pushButtonModelParameters->setEnabled(!effectiveModelName().isEmpty());
-}
-
-void TaskWidget::setDefaultModel(const QString &defaultModel) {
-    if (defaultModelName == defaultModel)
-        return;
-
-    defaultModelName = defaultModel;
-    if (modelName().isEmpty())
-        selectedModelParameters = QJsonObject();
-    ui->modelSelectBoxModel->setEmptyLabel(defaultModelName.isEmpty()
-        ? tr(kDefaultModelLabel) : tr("Default (%1)").arg(defaultModelName));
-    ui->pushButtonModelParameters->setEnabled(!effectiveModelName().isEmpty());
-}
-
-void TaskWidget::setModelParameters(const QJsonObject &parameters) {
-    selectedModelParameters = parameters;
-}
-
 void TaskWidget::setInsertMode(bool insert) {
     if (insert)
         ui->radioInsert->setChecked(true);
@@ -165,20 +156,26 @@ void TaskWidget::setInsertMode(bool insert) {
         ui->radioWindow->setChecked(true);
 }
 
-int TaskWidget::maxTokens() const {
-    return ui->spinBoxMaxTokens->value();
+void TaskWidget::setProviders(const QList<ProviderDefinition> &providers) {
+    customModel->setProviders(providers);
+    if (usesCustomModel())
+        return;
+    // Скрытая своя настройка ссылается на удаленного провайдера: при следующем выборе Custom
+    // она снова заполняется копией модели по умолчанию.
+    const QString providerId = customModel->setup().providerId;
+    const bool found = std::any_of(providers.cbegin(), providers.cend(),
+                                   [&](const ProviderDefinition &provider) { return provider.id == providerId; });
+    if (!found)
+        customModelFilled = false;
 }
 
-double TaskWidget::temperature() const {
-    return ui->doubleSpinBoxTemperature->value();
+void TaskWidget::setDefaultModel(const ModelSetup &setup, const QString &summary) {
+    defaultSetup = setup;
+    defaultModelSummary->setText(summary);
 }
 
-void TaskWidget::setMaxTokens(int tokens) {
-    ui->spinBoxMaxTokens->setValue(tokens);
-}
-
-void TaskWidget::setTemperature(double temp) {
-    ui->doubleSpinBoxTemperature->setValue(temp);
+bool TaskWidget::usesCustomModel() const {
+    return radioCustomModel->isChecked();
 }
 
 void TaskWidget::setResponseWindowSize(const QSize &size) {
@@ -196,14 +193,13 @@ TaskDefinition TaskWidget::toDefinition() const {
     TaskDefinition def;
     def.name = name();
     def.prompt = prompt();
-    def.modelName = modelName();
-    def.modelParameters = modelParameters();
     def.hotkey = ui->lineEditTaskHotkey->text();
     def.showInMenu = ui->checkBoxShowInMenu->isChecked();
     def.insertMode = insertMode();
     def.waitForQuestion = ui->checkBoxWaitForQuestion->isChecked();
-    def.maxTokens = maxTokens();
-    def.temperature = temperature();
+    def.useCustomModel = usesCustomModel();
+    if (def.useCustomModel)
+        def.customModel = customModel->setup();
     def.responseWidth = responseWidth;
     def.responseHeight = responseHeight;
     def.responseZoom = responseZoomValue;
@@ -213,14 +209,17 @@ TaskDefinition TaskWidget::toDefinition() const {
 void TaskWidget::applyDefinition(const TaskDefinition &definition) {
     setName(definition.name);
     setPrompt(definition.prompt);
-    setModelName(definition.modelName);
-    setModelParameters(definition.modelParameters);
     ui->lineEditTaskHotkey->setText(definition.hotkey);
     ui->checkBoxShowInMenu->setChecked(definition.showInMenu);
     setInsertMode(definition.insertMode);
     ui->checkBoxWaitForQuestion->setChecked(definition.waitForQuestion);
-    setMaxTokens(definition.maxTokens);
-    setTemperature(definition.temperature);
+    customModelFilled = definition.useCustomModel;
+    if (customModelFilled)
+        customModel->setSetup(definition.customModel);
+    if (definition.useCustomModel)
+        radioCustomModel->setChecked(true);
+    else
+        radioDefaultModel->setChecked(true);
     responseWidth = definition.responseWidth;
     responseHeight = definition.responseHeight;
     responseZoomValue = definition.responseZoom;

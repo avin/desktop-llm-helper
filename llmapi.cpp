@@ -192,9 +192,8 @@ QString applyCharLimit(const QString &text, int maxChars) {
     return text;
 }
 
-QString resolveModelName(const TaskDefinition &task, const AppSettings &settings) {
-    const QString taskModel = normalizeModelName(task.modelName);
-    return taskModel.isEmpty() ? normalizeModelName(settings.modelName) : taskModel;
+const ModelSetup &effectiveModelSetup(const TaskDefinition &task, const AppSettings &settings) {
+    return task.useCustomModel ? task.customModel : settings.defaultModel;
 }
 
 QList<ChatMessage> buildInitialMessages(const QString &prompt, const QString &selectedText, int maxChars) {
@@ -245,22 +244,11 @@ QList<ChatMessage> buildQuestionMessages(const QString &prompt, const QString &s
     return messages;
 }
 
-QJsonObject buildChatRequestBody(const QList<ChatMessage> &messages,
-                                 const TaskDefinition &task,
-                                 const AppSettings &settings,
-                                 bool stream) {
+QJsonObject buildChatRequestBody(const QList<ChatMessage> &messages, const ModelSetup &setup, bool stream) {
     QJsonObject body;
-    const QString modelName = resolveModelName(task, settings);
+    const QString modelName = normalizeModelName(setup.modelName);
     if (!modelName.isEmpty()) {
-        // Задача без своей модели наследует параметры модели по умолчанию.
-        if (normalizeModelName(task.modelName).isEmpty())
-            body = settings.modelParameters;
-        if (task.modelParameters.contains("reasoning"))
-            body.remove("reasoning_effort");
-        else if (task.modelParameters.contains("reasoning_effort"))
-            body.remove("reasoning");
-        for (auto it = task.modelParameters.constBegin(); it != task.modelParameters.constEnd(); ++it)
-            body.insert(it.key(), it.value());
+        body = setup.modelParameters;
         body.insert("model", modelName);
     }
 
@@ -272,18 +260,18 @@ QJsonObject buildChatRequestBody(const QList<ChatMessage> &messages,
         });
     }
     body.insert("messages", messagesArray);
-    body.insert("max_tokens", task.maxTokens);
-    body.insert("temperature", task.temperature);
+    body.insert("max_tokens", setup.maxTokens);
+    body.insert("temperature", setup.temperature);
     if (stream)
         body.insert("stream", true);
     return body;
 }
 
-QJsonObject buildConnectionTestBody(const AppSettings &settings) {
+QJsonObject buildConnectionTestBody(const ModelSetup &setup) {
     QJsonObject body;
-    const QString modelName = normalizeModelName(settings.modelName);
+    const QString modelName = normalizeModelName(setup.modelName);
     if (!modelName.isEmpty()) {
-        body = settings.modelParameters;
+        body = setup.modelParameters;
         body.insert("model", modelName);
     }
     body.insert("messages", QJsonArray{QJsonObject{

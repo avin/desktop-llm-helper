@@ -26,6 +26,8 @@ class TaskWidget;
 class TaskWindow;
 class ModelSelectBox;
 class ModelListLoader;
+class ModelSetupWidget;
+class ProvidersWidget;
 class ChatWindow;
 class QLineEdit;
 
@@ -46,7 +48,6 @@ private slots:
     void handleTaskTabMoved(int from, int to);
     void requestCloseTask(int index);
     void removeTaskWidget(TaskWidget *task);
-    void requestModelList(ModelSelectBox *target, int generation);
     void handleModelListLoaded(int requestId, const ModelInfoList &models);
     void handleModelListFailed(int requestId, const QString &message);
     void exportSettings();
@@ -58,21 +59,14 @@ signals:
 private:
     using ModelListCallback = std::function<void(const ModelInfoList &, const QString &)>;
 
-    struct ModelListRequestParams {
-        QString baseUrl;
-        QString apiKey;
-        QString proxyText;
-
-        bool operator==(const ModelListRequestParams &other) const {
-            return baseUrl == other.baseUrl
-                && apiKey == other.apiKey
-                && proxyText == other.proxyText;
-        }
+    struct PendingModelRequest {
+        QString cacheKey;
+        ModelListCallback callback;
     };
 
-    struct PendingModelRequest {
-        ModelListRequestParams params;
-        ModelListCallback callback;
+    struct CachedModelList {
+        ModelInfoList models;
+        QElapsedTimer age;
     };
 
     Ui::MainWindow *ui;
@@ -84,11 +78,10 @@ private:
     ModelListLoader *modelListLoader;
     int nextModelRequestId;
     QHash<int, PendingModelRequest> pendingModelRequests;
-    bool hasCachedModelList;
-    ModelListRequestParams cachedModelListParams;
-    ModelInfoList cachedModelList;
-    QElapsedTimer cachedModelListAge;
-    QJsonObject defaultModelParameters;
+    // Ключ: адрес, ключ и прокси провайдера.
+    QHash<QString, CachedModelList> cachedModelLists;
+    ProvidersWidget *providersWidget;
+    ModelSetupWidget *defaultModelWidget;
     ChatFonts chatFonts;
 
     void createTrayIcon();
@@ -111,13 +104,20 @@ private:
     bool isAddTabIndex(int index) const;
     void ensureAddTab();
     void ensureAddTabLast();
-    void setDefaultModel(const QString &defaultModel);
-    QString currentDefaultModel() const;
-    void loadModelList(ModelListCallback callback);
+    ProviderDefinition providerById(const QString &id) const;
+    QString modelSummary(const ModelSetup &setup) const;
+    void refreshProviderChoices();
+    void refreshTaskDefaults();
+    void connectModelSetup(ModelSetupWidget *widget);
+    void clearModelParametersForProvider(const QString &providerId);
+    void requestRemoveProvider(const QString &providerId);
+    void requestModelList(const QString &providerId, ModelSelectBox *target, int generation);
+    void loadModelList(const ProviderDefinition &provider, ModelListCallback callback);
     void editChatFonts();
-    void editModelParameters(TaskWidget *task);
-    void testConnection();
-    void finishConnectionTest(bool ok, const QString &message);
+    void editModelParameters(ModelSetupWidget *target);
+    void testProvider(const ProviderDefinition &provider);
+    void testModelSetup(ModelSetupWidget *target);
+    void showConnectionTestResult(bool ok, const QString &message);
     QString suggestedSettingsPath() const;
 };
 

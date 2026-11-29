@@ -105,17 +105,14 @@ private slots:
     }
 
     void requestBodyWithoutModelOmitsModelAndParameters() {
-        TaskDefinition task;
-        task.maxTokens = 42;
-        task.temperature = 0.25;
-        task.modelParameters = QJsonObject{{"top_p", 0.5}};
-        AppSettings settings;
-        settings.modelParameters = QJsonObject{{"verbosity", "low"}};
+        ModelSetup setup;
+        setup.maxTokens = 42;
+        setup.temperature = 0.25;
+        setup.modelParameters = QJsonObject{{"top_p", 0.5}};
 
-        const QJsonObject body = buildChatRequestBody({{"system", "sys"}, {"user", "hi"}}, task, settings, false);
+        const QJsonObject body = buildChatRequestBody({{"system", "sys"}, {"user", "hi"}}, setup, false);
         QVERIFY(!body.contains("model"));
         QVERIFY(!body.contains("top_p"));
-        QVERIFY(!body.contains("verbosity"));
         QVERIFY(!body.contains("stream"));
         QCOMPARE(body.value("max_tokens").toInt(), 42);
         QCOMPARE(body.value("temperature").toDouble(), 0.25);
@@ -125,41 +122,46 @@ private slots:
         QCOMPARE(messages.at(1).toObject().value("content").toString(), QStringLiteral("hi"));
     }
 
-    void requestBodyInheritsDefaultModelParameters() {
-        TaskDefinition task;
-        task.modelParameters = QJsonObject{{"reasoning_effort", "high"}};
-        AppSettings settings;
-        settings.modelName = QStringLiteral("default-model");
-        settings.modelParameters = QJsonObject{{"reasoning", QJsonObject{{"effort", "low"}}}, {"verbosity", "low"}};
+    void requestBodyUsesModelSetup() {
+        ModelSetup setup;
+        setup.modelName = QStringLiteral(" model-a ");
+        setup.maxTokens = 100;
+        setup.temperature = 1.0;
+        setup.modelParameters = QJsonObject{{"reasoning", QJsonObject{{"effort", "low"}}}, {"verbosity", "low"}};
 
-        const QJsonObject body = buildChatRequestBody({}, task, settings, true);
-        QCOMPARE(body.value("model").toString(), QStringLiteral("default-model"));
+        const QJsonObject body = buildChatRequestBody({}, setup, true);
+        QCOMPARE(body.value("model").toString(), QStringLiteral("model-a"));
         QCOMPARE(body.value("verbosity").toString(), QStringLiteral("low"));
-        QCOMPARE(body.value("reasoning_effort").toString(), QStringLiteral("high"));
-        QVERIFY(!body.contains("reasoning")); // параметры задачи вытесняют альтернативную форму
+        QCOMPARE(body.value("reasoning").toObject().value("effort").toString(), QStringLiteral("low"));
+        QCOMPARE(body.value("max_tokens").toInt(), 100);
+        QCOMPARE(body.value("temperature").toDouble(), 1.0);
         QCOMPARE(body.value("stream").toBool(), true);
     }
 
-    void requestBodyTaskModelDoesNotInheritDefaultParameters() {
-        TaskDefinition task;
-        task.modelName = QStringLiteral("task-model");
-        task.modelParameters = QJsonObject{{"top_k", 40}};
+    void effectiveModelSetupDoesNotMixCustomAndDefault() {
         AppSettings settings;
-        settings.modelName = QStringLiteral("default-model");
-        settings.modelParameters = QJsonObject{{"verbosity", "low"}};
+        settings.defaultModel.providerId = QStringLiteral("p1");
+        settings.defaultModel.modelName = QStringLiteral("default-model");
+        settings.defaultModel.modelParameters = QJsonObject{{"verbosity", "low"}};
 
-        const QJsonObject body = buildChatRequestBody({}, task, settings, false);
-        QCOMPARE(body.value("model").toString(), QStringLiteral("task-model"));
-        QCOMPARE(body.value("top_k").toInt(), 40);
-        QVERIFY(!body.contains("verbosity"));
+        TaskDefinition task;
+        task.customModel.providerId = QStringLiteral("p2");
+        task.customModel.modelName = QStringLiteral("task-model");
+        QVERIFY(effectiveModelSetup(task, settings) == settings.defaultModel);
+
+        task.useCustomModel = true;
+        const ModelSetup &custom = effectiveModelSetup(task, settings);
+        QCOMPARE(custom.providerId, QStringLiteral("p2"));
+        QCOMPARE(custom.modelName, QStringLiteral("task-model"));
+        QVERIFY(custom.modelParameters.isEmpty());
     }
 
-    void connectionTestBodyUsesDefaultModelWithoutLimits() {
-        AppSettings settings;
-        settings.modelName = QStringLiteral(" default-model ");
-        settings.modelParameters = QJsonObject{{"reasoning_effort", "low"}};
+    void connectionTestBodyUsesModelWithoutLimits() {
+        ModelSetup setup;
+        setup.modelName = QStringLiteral(" default-model ");
+        setup.modelParameters = QJsonObject{{"reasoning_effort", "low"}};
 
-        const QJsonObject body = buildConnectionTestBody(settings);
+        const QJsonObject body = buildConnectionTestBody(setup);
         QCOMPARE(body.value("model").toString(), QStringLiteral("default-model"));
         QCOMPARE(body.value("reasoning_effort").toString(), QStringLiteral("low"));
         QVERIFY(!body.contains("max_tokens"));
@@ -172,9 +174,10 @@ private slots:
     }
 
     void connectionTestBodyWithoutModelHasNoModelParameters() {
-        AppSettings settings;
-        settings.modelParameters = QJsonObject{{"verbosity", "low"}};
-        const QJsonObject body = buildConnectionTestBody(settings);
+        ModelSetup setup;
+        setup.modelName = QStringLiteral("Default");
+        setup.modelParameters = QJsonObject{{"verbosity", "low"}};
+        const QJsonObject body = buildConnectionTestBody(setup);
         QVERIFY(!body.contains("model"));
         QVERIFY(!body.contains("verbosity"));
         QVERIFY(body.contains("messages"));
@@ -247,16 +250,6 @@ private slots:
         QCOMPARE(messages.size(), 1);
         QCOMPARE(messages.at(0).role, QStringLiteral("user"));
         QCOMPARE(messages.at(0).content, QStringLiteral("Review: code\n\nAny race?"));
-    }
-
-    void resolveModelNameTreatsDefaultLabelAsEmpty() {
-        TaskDefinition task;
-        task.modelName = QStringLiteral("Default");
-        AppSettings settings;
-        settings.modelName = QStringLiteral(" Default ");
-        QVERIFY(resolveModelName(task, settings).isEmpty());
-        settings.modelName = QStringLiteral("m");
-        QCOMPARE(resolveModelName(task, settings), QStringLiteral("m"));
     }
 
     void extractCompletionText_data() {

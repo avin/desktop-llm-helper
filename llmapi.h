@@ -31,7 +31,8 @@ QNetworkProxy proxyFromText(const QString &text, bool *ok = nullptr);
 
 QByteArray authorizationHeader(const QString &apiKey);
 QString applyCharLimit(const QString &text, int maxChars);
-QString resolveModelName(const TaskDefinition &task, const AppSettings &settings);
+// Настройка модели, с которой выполняется задача: своя или по умолчанию.
+const ModelSetup &effectiveModelSetup(const TaskDefinition &task, const AppSettings &settings);
 // Первые сообщения диалога задачи. Если инструкция содержит {{text}} (пробелы внутри скобок
 // допускаются), выделенный текст подставляется в нее и все уходит одним сообщением user.
 // Иначе инструкция идет системным сообщением, а текст - отдельным сообщением user.
@@ -41,14 +42,11 @@ QList<ChatMessage> buildInitialMessages(const QString &prompt, const QString &se
 // инструкции или после выделенного текста, обернутого в теги <selected_text>.
 QList<ChatMessage> buildQuestionMessages(const QString &prompt, const QString &selectedText,
                                          const QString &question, int maxChars);
-QJsonObject buildChatRequestBody(const QList<ChatMessage> &messages,
-                                 const TaskDefinition &task,
-                                 const AppSettings &settings,
-                                 bool stream);
-// Проверка подключения: короткий запрос к модели по умолчанию с ее параметрами.
+QJsonObject buildChatRequestBody(const QList<ChatMessage> &messages, const ModelSetup &setup, bool stream);
+// Проверка подключения: короткий запрос к модели с ее параметрами.
 // Без max_tokens и temperature: reasoning-модель не обрывается на рассуждении,
 // и запрос не требует исправления параметров.
-QJsonObject buildConnectionTestBody(const AppSettings &settings);
+QJsonObject buildConnectionTestBody(const ModelSetup &setup);
 
 // Текст ответа из нестримингового JSON chat/completions.
 QString extractCompletionText(const QByteArray &body, QString *finishReason = nullptr);

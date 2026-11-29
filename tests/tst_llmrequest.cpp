@@ -371,10 +371,14 @@ private slots:
     }
 
     void buildsChatCompletionOptionsFromSettings() {
+        ProviderDefinition provider;
+        provider.id = QStringLiteral("p1");
+        provider.apiEndpoint = QStringLiteral("api.example.com/v1/chat/completions");
+        provider.apiKey = QStringLiteral("  secret \n");
         AppSettings settings;
-        settings.apiEndpoint = QStringLiteral("api.example.com/v1/chat/completions");
-        settings.apiKey = QStringLiteral("  secret \n");
-        settings.modelName = QStringLiteral("gpt-test");
+        settings.providers = {provider};
+        settings.defaultModel.providerId = provider.id;
+        settings.defaultModel.modelName = QStringLiteral("gpt-test");
         TaskDefinition task;
         const LlmRequest::Options result = LlmRequest::chatCompletionOptions(
             {{QStringLiteral("user"), QStringLiteral("hi")}}, task, settings, true);
@@ -386,16 +390,59 @@ private slots:
         QCOMPARE(body.value("stream").toBool(), true);
     }
 
-    void connectionTestSendsShortRequestToDefaultModel() {
-        server->enqueue(FakeHttpServer::json(200, completionJson(QStringLiteral("OK"))));
+    void taskWithCustomModelUsesItsOwnProvider() {
+        server->enqueue(FakeHttpServer::json(200, completionJson(QStringLiteral("custom"))));
+        ProviderDefinition unreachable;
+        unreachable.id = QStringLiteral("default");
+        unreachable.apiEndpoint = QStringLiteral("http://127.0.0.1:1/v1");
+        unreachable.apiKey = QStringLiteral("default-key");
+        ProviderDefinition local;
+        local.id = QStringLiteral("local");
+        local.apiEndpoint = server->baseUrl();
+        local.apiKey = QStringLiteral("custom-key");
         AppSettings settings;
-        settings.apiEndpoint = server->baseUrl();
-        settings.apiKey = QStringLiteral("test-key");
-        settings.modelName = QStringLiteral("gpt-test");
+        settings.providers = {unreachable, local};
+        settings.defaultModel.providerId = unreachable.id;
+        settings.defaultModel.modelName = QStringLiteral("default-model");
+        settings.defaultModel.modelParameters = QJsonObject{{"verbosity", "low"}};
+
+        TaskDefinition task;
+        task.useCustomModel = true;
+        task.customModel.providerId = local.id;
+        task.customModel.modelName = QStringLiteral("custom-model");
+        task.customModel.maxTokens = 77;
+        task.customModel.temperature = 1.25;
 
         LlmRequest request;
         QSignalSpy finishedSpy(&request, &LlmRequest::finished);
-        request.start(LlmRequest::connectionTestOptions(settings));
+        request.start(LlmRequest::chatCompletionOptions(
+            {{QStringLiteral("user"), QStringLiteral("hi")}}, task, settings, false));
+        const LlmRequest::Result result = waitForResult(finishedSpy);
+
+        QCOMPARE(result.status, LlmRequest::Status::Success);
+        QCOMPARE(result.text, QStringLiteral("custom"));
+        QCOMPARE(server->requests.size(), 1);
+        const FakeHttpServer::Request &sent = server->requests.first();
+        QCOMPARE(sent.headers.value("authorization"), QByteArray("Bearer custom-key"));
+        const QJsonObject body = QJsonDocument::fromJson(sent.body).object();
+        QCOMPARE(body.value("model").toString(), QStringLiteral("custom-model"));
+        QCOMPARE(body.value("max_tokens").toInt(), 77);
+        QCOMPARE(body.value("temperature").toDouble(), 1.25);
+        // Своя настройка задачи ничего не наследует от модели по умолчанию.
+        QVERIFY(!body.contains("verbosity"));
+    }
+
+    void connectionTestSendsShortRequestToModel() {
+        server->enqueue(FakeHttpServer::json(200, completionJson(QStringLiteral("OK"))));
+        ProviderDefinition provider;
+        provider.apiEndpoint = server->baseUrl();
+        provider.apiKey = QStringLiteral("test-key");
+        ModelSetup setup;
+        setup.modelName = QStringLiteral("gpt-test");
+
+        LlmRequest request;
+        QSignalSpy finishedSpy(&request, &LlmRequest::finished);
+        request.start(LlmRequest::connectionTestOptions(provider, setup));
         const LlmRequest::Result result = waitForResult(finishedSpy);
 
         QCOMPARE(result.status, LlmRequest::Status::Success);
@@ -416,20 +463,21 @@ private slots:
             "Unauthorized"));
         // Даже повторяемая ошибка не повторяется: проверка должна ответить быстро.
         server->enqueue(FakeHttpServer::json(503, R"({"error":{"message":"overloaded"}})", "Service Unavailable"));
-        AppSettings settings;
-        settings.apiEndpoint = server->baseUrl();
-        settings.apiKey = QStringLiteral("wrong-key");
-        settings.modelName = QStringLiteral("gpt-test");
+        ProviderDefinition provider;
+        provider.apiEndpoint = server->baseUrl();
+        provider.apiKey = QStringLiteral("wrong-key");
+        ModelSetup setup;
+        setup.modelName = QStringLiteral("gpt-test");
 
         LlmRequest request;
         QSignalSpy finishedSpy(&request, &LlmRequest::finished);
-        request.start(LlmRequest::connectionTestOptions(settings));
+        request.start(LlmRequest::connectionTestOptions(provider, setup));
         LlmRequest::Result result = waitForResult(finishedSpy);
         QCOMPARE(result.status, LlmRequest::Status::Failed);
         QCOMPARE(result.httpStatus, 401);
         QVERIFY2(result.errorMessage.contains(QStringLiteral("Incorrect API key")), qPrintable(result.errorMessage));
 
-        request.start(LlmRequest::connectionTestOptions(settings));
+        request.start(LlmRequest::connectionTestOptions(provider, setup));
         result = waitForResult(finishedSpy);
         QCOMPARE(result.status, LlmRequest::Status::Failed);
         QCOMPARE(result.httpStatus, 503);

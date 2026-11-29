@@ -112,9 +112,13 @@ private:
     }
 
     AppSettings settings() const {
+        ProviderDefinition provider;
+        provider.id = QStringLiteral("test");
+        provider.apiEndpoint = server->baseUrl();
+        provider.apiKey = QStringLiteral("key");
         AppSettings result;
-        result.apiEndpoint = server->baseUrl();
-        result.apiKey = QStringLiteral("key");
+        result.providers = {provider};
+        result.defaultModel.providerId = provider.id;
         return result;
     }
 

@@ -4,15 +4,18 @@
 #include <QWidget>
 #include <QString>
 #include <QSize>
-#include <QJsonObject>
 
 namespace Ui {
     class TaskWidget;
 }
 
-struct TaskDefinition;
-class ModelSelectBox;
+#include "configstore.h"
+
+class ModelSetupWidget;
+class QButtonGroup;
+class QLabel;
 class QLineEdit;
+class QRadioButton;
 
 class TaskWidget : public QWidget {
     Q_OBJECT
@@ -23,21 +26,16 @@ public:
 
     QString name() const;
     QString prompt() const;
-    QString modelName() const;
-    QString effectiveModelName() const;
-    QJsonObject modelParameters() const;
     bool insertMode() const;
     void setName(const QString &name);
     void setPrompt(const QString &prompt);
-    void setModelName(const QString &modelName);
-    void setDefaultModel(const QString &defaultModel);
-    void setModelParameters(const QJsonObject &parameters);
     void setInsertMode(bool insert);
 
-    int maxTokens() const;
-    double temperature() const;
-    void setMaxTokens(int tokens);
-    void setTemperature(double temp);
+    // Провайдеры для выбора своей модели и сводка модели по умолчанию.
+    void setProviders(const QList<ProviderDefinition> &providers);
+    void setDefaultModel(const ModelSetup &setup, const QString &summary);
+    bool usesCustomModel() const;
+    ModelSetupWidget *customModelWidget() const { return customModel; }
 
     void setResponseWindowSize(const QSize &size);
     void setResponseZoom(int zoom);
@@ -48,17 +46,22 @@ public:
 
 signals:
     void configChanged();
-    void refreshModelsRequested(ModelSelectBox *target, int generation);
-    void modelParametersRequested();
 
 private:
     Ui::TaskWidget *ui;
-    QString defaultModelName;
-    QJsonObject selectedModelParameters;
+    QRadioButton *radioDefaultModel;
+    QRadioButton *radioCustomModel;
+    QLabel *defaultModelSummary;
+    ModelSetupWidget *customModel;
+    ModelSetup defaultSetup;
+    // Своя модель уже заполнена (загружена или скопирована из модели по умолчанию).
+    bool customModelFilled = false;
     int responseWidth = 600;
     int responseHeight = 200;
     int responseZoomValue = 0;
 
+    void createModelBlock();
+    void handleCustomModelToggled(bool custom);
     void showPromptHelp();
 };
 

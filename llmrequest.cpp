@@ -41,25 +41,35 @@ LlmRequest::~LlmRequest() {
 }
 
 LlmRequest::Options LlmRequest::chatCompletionOptions(const QList<LlmApi::ChatMessage> &messages,
-                                                      const TaskDefinition &task,
-                                                      const AppSettings &settings,
+                                                      const ProviderDefinition &provider,
+                                                      const ModelSetup &setup,
                                                       bool stream) {
     Options result;
-    result.url = LlmApi::buildApiUrl(settings.apiEndpoint, QStringLiteral("chat/completions"));
-    result.body = QJsonDocument(LlmApi::buildChatRequestBody(messages, task, settings, stream))
+    result.url = LlmApi::buildApiUrl(provider.apiEndpoint, QStringLiteral("chat/completions"));
+    result.body = QJsonDocument(LlmApi::buildChatRequestBody(messages, setup, stream))
                       .toJson(QJsonDocument::Compact);
-    result.authorization = LlmApi::authorizationHeader(settings.apiKey);
-    result.proxy = settings.proxy;
+    result.authorization = LlmApi::authorizationHeader(provider.apiKey);
+    result.proxy = provider.proxy;
     result.stream = stream;
     return result;
 }
 
-LlmRequest::Options LlmRequest::connectionTestOptions(const AppSettings &settings) {
+LlmRequest::Options LlmRequest::chatCompletionOptions(const QList<LlmApi::ChatMessage> &messages,
+                                                      const TaskDefinition &task,
+                                                      const AppSettings &settings,
+                                                      bool stream) {
+    const ModelSetup &setup = LlmApi::effectiveModelSetup(task, settings);
+    // Провайдера нет только в испорченном конфиге: пустой адрес даст понятную ошибку запроса.
+    const ProviderDefinition *provider = settings.findProvider(setup.providerId);
+    return chatCompletionOptions(messages, provider ? *provider : ProviderDefinition(), setup, stream);
+}
+
+LlmRequest::Options LlmRequest::connectionTestOptions(const ProviderDefinition &provider, const ModelSetup &setup) {
     Options result;
-    result.url = LlmApi::buildApiUrl(settings.apiEndpoint, QStringLiteral("chat/completions"));
-    result.body = QJsonDocument(LlmApi::buildConnectionTestBody(settings)).toJson(QJsonDocument::Compact);
-    result.authorization = LlmApi::authorizationHeader(settings.apiKey);
-    result.proxy = settings.proxy;
+    result.url = LlmApi::buildApiUrl(provider.apiEndpoint, QStringLiteral("chat/completions"));
+    result.body = QJsonDocument(LlmApi::buildConnectionTestBody(setup)).toJson(QJsonDocument::Compact);
+    result.authorization = LlmApi::authorizationHeader(provider.apiKey);
+    result.proxy = provider.proxy;
     result.maxAttempts = 1;
     result.transferTimeoutMs = kConnectionTestTimeoutMs;
     return result;
@@ -89,7 +99,7 @@ void LlmRequest::start(const Options &requestOptions) {
     manager->setProxy(LlmApi::proxyFromText(options.proxy, &proxyOk));
     QString error;
     if (!options.url.isValid() || options.url.isEmpty())
-        error = tr("The API endpoint URL is invalid. Check the API base URL in Settings.");
+        error = tr("The API endpoint URL is invalid. Check the provider's API base URL in Settings.");
     else if (!proxyOk)
         error = tr("The proxy setting is invalid. Use host:port, http://host:port or socks5://host:port.");
 

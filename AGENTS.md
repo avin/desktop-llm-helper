@@ -5,7 +5,9 @@ Scope: Windows-only Qt 6 Widgets application.
 - Target Windows only. CMake must fail on non-WIN32. Do not add cross-platform guards or stubs.
 - User-visible strings must be English. Russian is allowed only in comments.
 - Keep configuration persistence in ConfigStore. Do not duplicate JSON parsing/formatting elsewhere.
-- UI logic stays in MainWindow, TaskWidget, TaskWindow (task menu and insert mode), ChatWindow (response window) and MarkdownView. Pass data via AppConfig/AppSettings/TaskDefinition.
+- UI logic stays in MainWindow, ProvidersWidget (provider list), ModelSetupWidget (provider + model + parameters editor), TaskWidget, TaskWindow (task menu and insert mode), ChatWindow (response window) and MarkdownView. Pass data via AppConfig/AppSettings/ProviderDefinition/ModelSetup/TaskDefinition.
+- A task uses either the default ModelSetup or its own ModelSetup as a whole; never merge the two.
+- Only the OpenAI-compatible protocol exists today. A new provider type gets its own ProviderType value and its protocol functions in LlmApi.
 - LLM protocol logic (URLs, proxy parsing, request bodies, SSE parsing, error extraction, retry policy) stays in LlmApi as pure functions. Network I/O goes through LlmRequest (chat) and ModelListLoader (model list).
 - Clipboard and synthetic key input go through ClipboardUtils.
 - Use Qt ownership and parenting for memory management. Avoid manual deletes unless required.
