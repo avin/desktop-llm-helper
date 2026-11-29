@@ -6,11 +6,11 @@
 **Select text in any Windows app, press a hotkey, pick a task.**<br>
 Translate, fix, rewrite or explain it with any LLM, without switching windows.
 
-[![Latest release](https://img.shields.io/github/v/release/avin/windows-llm-helper?label=release)](https://github.com/avin/windows-llm-helper/releases/latest)
-[![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078d4)](https://github.com/avin/windows-llm-helper/releases/latest)
-[![License: GPL-3.0](https://img.shields.io/github/license/avin/windows-llm-helper)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/avin/desktop-llm-helper?label=release)](https://github.com/avin/desktop-llm-helper/releases/latest)
+[![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078d4)](https://github.com/avin/desktop-llm-helper/releases/latest)
+[![License: GPL-3.0](https://img.shields.io/github/license/avin/desktop-llm-helper)](LICENSE)
 
-### [⬇ Download for Windows](https://github.com/avin/windows-llm-helper/releases/latest)
+### [⬇ Download for Windows](https://github.com/avin/desktop-llm-helper/releases/latest)
 
 <img src=".github/img/promo.gif" alt="Demo: translate, fix grammar and explain code from any app" width="800">
 </div>
@@ -35,7 +35,7 @@ Translate, fix, rewrite or explain it with any LLM, without switching windows.
 
 ## Getting started
 
-1. [Download the installer](https://github.com/avin/windows-llm-helper/releases/latest) and run it. The installer is not code-signed, so Windows SmartScreen may warn you: click **More info → Run anyway**.
+1. [Download the installer](https://github.com/avin/desktop-llm-helper/releases/latest) and run it. The installer is not code-signed, so Windows SmartScreen may warn you: click **More info → Run anyway**.
 2. Open **Settings** from the tray icon.
 
    ![Tray icon](.github/img/icon-small.png)
