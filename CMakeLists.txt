@@ -52,6 +52,10 @@ add_library(DesktopLLMHelperCore STATIC
         screenutils.h
         searchableselectbox.cpp
         searchableselectbox.h
+        tasktabbar.cpp
+        tasktabbar.h
+        tasktemplates.cpp
+        tasktemplates.h
         taskwidget.cpp
         taskwidget.h
         taskwidget.ui

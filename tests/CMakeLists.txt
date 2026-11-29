@@ -17,6 +17,7 @@ desktopllmhelper_add_test(tst_llmapi tst_llmapi.cpp)
 desktopllmhelper_add_test(tst_configstore tst_configstore.cpp)
 desktopllmhelper_add_test(tst_llmrequest tst_llmrequest.cpp fakehttpserver.h)
 desktopllmhelper_add_test(tst_chatwindow tst_chatwindow.cpp fakehttpserver.h)
+desktopllmhelper_add_test(tst_tasktemplates tst_tasktemplates.cpp)
 # Сквозной тест на реальном рабочем столе (SendInput, буфер обмена, хуки). Без
 # DESKTOPLLMHELPER_DESKTOP_TESTS=1 все проверки пропускаются.
 desktopllmhelper_add_test(tst_desktop tst_desktop.cpp fakehttpserver.h)

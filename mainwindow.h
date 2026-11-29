@@ -24,12 +24,14 @@ QT_END_NAMESPACE
 
 class TaskWidget;
 class TaskWindow;
+class TaskTabBar;
 class ModelSelectBox;
 class ModelListLoader;
 class ModelSetupWidget;
 class ProvidersWidget;
 class ChatWindow;
 class QLineEdit;
+class QMenu;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -100,6 +102,8 @@ private:
     void connectTaskSignals(TaskWidget *task);
     void updateTaskTabTitle(TaskWidget *task);
     void clearTasks();
+    TaskTabBar *taskTabBar() const;
+    QMenu *createTaskTemplatesMenu(QWidget *parent);
     int addTabIndex() const;
     bool isAddTabIndex(int index) const;
     void ensureAddTab();

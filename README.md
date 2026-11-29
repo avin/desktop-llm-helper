@@ -56,7 +56,7 @@ directly back into your workflow or displayed in an interactive chat dialog.
 
    ![Main settings window](.github/img/main.png)
 
-3. Open **Tasks** and create the tasks you want to run (prompt, default or custom provider and model, response mode).
+3. Open **Tasks** and create the tasks you want to run (prompt, default or custom provider and model, response mode). The arrow on the **+** tab offers ready-made task templates grouped by category.
 
    ![Tasks configuration](.github/img/task.png)
 
@@ -70,7 +70,8 @@ directly back into your workflow or displayed in an interactive chat dialog.
 
 ## Example Tasks and Prompts
 
-These examples are ready-to-use task presets. Use **Insert Answer** for tasks that should replace or paste text directly,
+These examples are ready-to-use task presets: all of them are available as templates from the arrow on the **+** tab.
+Use **Insert Answer** for tasks that should replace or paste text directly,
 and **Show in Window** for tasks where you may want to continue the conversation.
 
 ### Translation and Writing
@@ -80,14 +81,6 @@ Recommended mode: **Insert Answer**
 
 ```text
 You are a translation engine. Translate the user's message into natural English only.
-Do not answer the message. Do not add explanations. Output only the translation.
-```
-
-**Translate to Russian**  
-Recommended mode: **Insert Answer**
-
-```text
-You are a translation engine. Translate the user's message into Russian only.
 Do not answer the message. Do not add explanations. Output only the translation.
 ```
 
@@ -158,6 +151,15 @@ Assume the user is technical but may be unfamiliar with this specific topic.
 Use examples when helpful.
 ```
 
+**Ask About Text**  
+Recommended mode: **Show in Window** with **Let me add a question before sending**
+
+```text
+Answer the user's question about the selected text.
+Be accurate and concise, and quote the relevant parts when helpful.
+If there is no question, briefly explain the text.
+```
+
 **Summarize**  
 Recommended mode: **Show in Window**
 
@@ -182,23 +184,7 @@ Explain the user's text in simple terms for someone new to the topic.
 Avoid jargon where possible. Define important terms briefly.
 ```
 
-**Find Risks and Ambiguities**  
-Recommended mode: **Show in Window**
-
-```text
-Review the user's text for risks, ambiguous wording, hidden assumptions, and missing information.
-List the issues first, then suggest concrete improvements.
-```
-
 ### Email and Messaging
-
-**Write a Reply**  
-Recommended mode: **Show in Window**
-
-```text
-Draft a clear and useful reply to the selected message.
-Match the tone of the conversation. If information is missing, include placeholders or brief questions.
-```
 
 **Make Email Polite and Direct**  
 Recommended mode: **Insert Answer**
@@ -241,14 +227,6 @@ Recommended mode: **Insert Answer**
 Add concise, useful comments to the selected code.
 Do not comment obvious lines. Preserve the code behavior and formatting as much as possible.
 Output only the updated code.
-```
-
-**Generate Commit Message**  
-Recommended mode: **Insert Answer**
-
-```text
-Write a concise Git commit message for the selected diff or change summary.
-Use imperative mood. Output only the commit message.
 ```
 
 ### Productivity
