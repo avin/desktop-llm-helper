@@ -60,14 +60,40 @@
     </layout>
    </item>
    <item>
-    <widget class="QLabel" name="labelPrompt">
-     <property name="text">
-      <string>Prompt:</string>
-     </property>
-    </widget>
+    <layout class="QHBoxLayout" name="horizontalLayoutPrompt">
+     <item>
+      <widget class="QLabel" name="labelPrompt">
+       <property name="text">
+        <string>Prompt:</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="horizontalSpacerPrompt">
+       <property name="orientation"><enum>Qt::Horizontal</enum></property>
+       <property name="sizeHint" stdset="0"><size><width>0</width><height>0</height></size></property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QPushButton" name="pushButtonPromptHelp">
+       <property name="focusPolicy"><enum>Qt::NoFocus</enum></property>
+       <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+       <property name="flat"><bool>true</bool></property>
+       <property name="styleSheet">
+        <string notr="true">QPushButton { color: #808080; border: none; border-bottom: 1px dotted #808080; padding: 0; background: transparent; }
+QPushButton:hover { color: #505050; border-bottom-color: #505050; }</string>
+       </property>
+       <property name="text"><string>How to write prompts?</string></property>
+      </widget>
+     </item>
+    </layout>
    </item>
    <item>
-    <widget class="QTextEdit" name="textEditPrompt"/>
+    <widget class="QTextEdit" name="textEditPrompt">
+     <property name="placeholderText">
+      <string>Instruction for the model, e.g. Translate to English: {{text}}</string>
+     </property>
+    </widget>
    </item>
    <item>
     <layout class="QHBoxLayout" name="horizontalLayoutModel">

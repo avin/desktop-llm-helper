@@ -58,6 +58,8 @@ private:
     int responseWidth = 600;
     int responseHeight = 200;
     int responseZoomValue = 0;
+
+    void showPromptHelp();
 };
 
 #endif // TASKWIDGET_H

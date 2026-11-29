@@ -163,10 +163,8 @@ void TaskWindow::runTask(int taskIndex) {
 }
 
 void TaskWindow::startInsertRequest(const TaskDefinition &task, const QString &selectedText) {
-    QList<LlmApi::ChatMessage> messages;
-    if (!task.prompt.trimmed().isEmpty())
-        messages.append({QStringLiteral("system"), task.prompt});
-    messages.append({QStringLiteral("user"), LlmApi::applyCharLimit(selectedText, settings.maxChars)});
+    const QList<LlmApi::ChatMessage> messages =
+        LlmApi::buildInitialMessages(task.prompt, selectedText, settings.maxChars);
 
     insertRequest = new LlmRequest(this);
     connect(insertRequest, &LlmRequest::finished, this, &TaskWindow::handleInsertFinished);

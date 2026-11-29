@@ -32,6 +32,10 @@ QNetworkProxy proxyFromText(const QString &text, bool *ok = nullptr);
 QByteArray authorizationHeader(const QString &apiKey);
 QString applyCharLimit(const QString &text, int maxChars);
 QString resolveModelName(const TaskDefinition &task, const AppSettings &settings);
+// Первые сообщения диалога задачи. Если инструкция содержит {{text}} (пробелы внутри скобок
+// допускаются), выделенный текст подставляется в нее и все уходит одним сообщением user.
+// Иначе инструкция идет системным сообщением, а текст - отдельным сообщением user.
+QList<ChatMessage> buildInitialMessages(const QString &prompt, const QString &selectedText, int maxChars);
 QJsonObject buildChatRequestBody(const QList<ChatMessage> &messages,
                                  const TaskDefinition &task,
                                  const AppSettings &settings,

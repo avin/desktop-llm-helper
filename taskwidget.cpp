@@ -2,16 +2,21 @@
 #include "ui_taskwidget.h"
 #include "configstore.h"
 #include "modelselectbox.h"
+#include <QLabel>
+#include <QPalette>
+#include <QFrame>
 #include <QLineEdit>
 #include <QTextEdit>
 #include <QRadioButton>
 #include <QSpinBox>
 #include <QDoubleSpinBox>
 #include <QHBoxLayout>
+#include <QVBoxLayout>
 #include <QPushButton>
 
 namespace {
 constexpr const char kDefaultModelLabel[] = "Default";
+constexpr int kPromptHelpWidth = 400;
 }
 
 TaskWidget::TaskWidget(QWidget *parent)
@@ -23,6 +28,7 @@ TaskWidget::TaskWidget(QWidget *parent)
 
     connect(ui->lineEditName, &QLineEdit::textChanged, this, &TaskWidget::configChanged);
     connect(ui->textEditPrompt, &QTextEdit::textChanged, this, &TaskWidget::configChanged);
+    connect(ui->pushButtonPromptHelp, &QPushButton::clicked, this, &TaskWidget::showPromptHelp);
     connect(ui->checkBoxShowInMenu, &QCheckBox::toggled, this, &TaskWidget::configChanged);
     connect(ui->lineEditTaskHotkey, &QLineEdit::textChanged, this, &TaskWidget::configChanged);
     connect(ui->pushButtonClearHotkey, &QToolButton::clicked, ui->lineEditTaskHotkey, &QLineEdit::clear);
@@ -52,6 +58,42 @@ TaskWidget::TaskWidget(QWidget *parent)
 
 TaskWidget::~TaskWidget() {
     delete ui;
+}
+
+void TaskWidget::showPromptHelp() {
+    // Всплывающее окно, а не tooltip: оно не исчезает при движении мыши и закрывается
+    // кликом вне его. Окно - QFrame: QLabel переопределяет mousePressEvent, и popup
+    // из QLabel не закрывался бы кликом снаружи.
+    auto *popup = new QFrame(this, Qt::Popup);
+    popup->setAttribute(Qt::WA_DeleteOnClose);
+    popup->setFrameStyle(QFrame::Box | QFrame::Plain);
+    popup->setBackgroundRole(QPalette::ToolTipBase);
+    popup->setAutoFillBackground(true);
+
+    auto *text = new QLabel(tr(
+        "<p><b>What is a prompt</b><br>"
+        "An instruction for the model: what to do with the text you select. "
+        "For example: <i>Fix grammar and spelling.</i></p>"
+        "<p><b>How the selected text is sent</b><br>"
+        "By default, the model gets your prompt and, separately, the selected text. "
+        "This works for most tasks.</p>"
+        "<p><b>Placing the text inside the prompt</b><br>"
+        "Write {{text}} where the selected text should go, and it will be inserted there. "
+        "Handy when the text must sit in the middle of the instruction, for example:<br>"
+        "<i>Answer only yes or no: is \"{{text}}\" a valid email address?</i></p>"), popup);
+    text->setTextFormat(Qt::RichText);
+    text->setWordWrap(true);
+    text->setForegroundRole(QPalette::ToolTipText);
+    auto *layout = new QVBoxLayout(popup);
+    layout->setContentsMargins(8, 4, 8, 4);
+    layout->addWidget(text);
+    popup->setFixedWidth(kPromptHelpWidth);
+    popup->setFixedHeight(popup->heightForWidth(kPromptHelpWidth));
+
+    // Под кнопкой, по ее правому краю: окно не выходит за пределы вкладки.
+    QWidget *button = ui->pushButtonPromptHelp;
+    popup->move(button->mapToGlobal(QPoint(button->width() - popup->width(), button->height() + 2)));
+    popup->show();
 }
 
 QString TaskWidget::name() const {

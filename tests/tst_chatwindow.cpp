@@ -37,13 +37,13 @@ private:
     FakeHttpServer *server = nullptr;
     QPointer<ChatWindow> window;
 
-    ChatWindow *createWindow() {
+    ChatWindow *createWindow(const QString &prompt = QStringLiteral("You are a test.")) {
         AppSettings settings;
         settings.apiEndpoint = server->baseUrl();
         settings.apiKey = QStringLiteral("key");
         settings.modelName = QStringLiteral("test-model");
         TaskDefinition task;
-        task.prompt = QStringLiteral("You are a test.");
+        task.prompt = prompt;
         task.insertMode = false;
         window = new ChatWindow(task, settings);
         return window;
@@ -108,6 +108,33 @@ private slots:
         QVERIFY2(text.contains(QStringLiteral("line one")), qPrintable(text));
         QVERIFY2(text.indexOf(QStringLiteral("Hi there.")) < text.indexOf(QStringLiteral("Second answer.")),
                  qPrintable(text));
+    }
+
+    void placeholderPutsSelectedTextIntoPrompt() {
+        server->enqueue(FakeHttpServer::sse({sseDelta(QStringLiteral("Bonjour.")), "data: [DONE]\n\n"}));
+        server->enqueue(FakeHttpServer::sse({sseDelta(QStringLiteral("Salut.")), "data: [DONE]\n\n"}));
+
+        ChatWindow *chat = createWindow(QStringLiteral("Translate to French: {{text}}"));
+        chat->start(QStringLiteral("Hello."));
+        QTRY_VERIFY_WITH_TIMEOUT(!chat->isRequestInFlight(), 10000);
+
+        QJsonArray messages = sentMessages(server->requests.at(0));
+        QCOMPARE(messages.size(), 1);
+        QCOMPARE(messages.at(0).toObject().value("role").toString(), QStringLiteral("user"));
+        QCOMPARE(messages.at(0).toObject().value("content").toString(),
+                 QStringLiteral("Translate to French: Hello."));
+
+        // Уточнение продолжает диалог поверх подставленной инструкции.
+        input()->setFocus();
+        QTest::keyClicks(input(), QStringLiteral("Shorter"));
+        QTest::keyClick(input(), Qt::Key_Return);
+        QTRY_COMPARE_WITH_TIMEOUT(server->requests.size(), 2, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!chat->isRequestInFlight(), 10000);
+        messages = sentMessages(server->requests.at(1));
+        QCOMPARE(messages.size(), 3);
+        QCOMPARE(messages.at(0).toObject().value("content").toString(),
+                 QStringLiteral("Translate to French: Hello."));
+        QCOMPARE(messages.at(2).toObject().value("content").toString(), QStringLiteral("Shorter"));
     }
 
     void showsErrorsInsideTheWindow() {

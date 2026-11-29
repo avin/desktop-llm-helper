@@ -14,6 +14,11 @@ constexpr const char kDefaultModelLabel[] = "Default";
 constexpr int kMaxRetryDelayMs = 30000;
 constexpr int kMaxErrorTextLength = 500;
 
+const QRegularExpression &textPlaceholderPattern() {
+    static const QRegularExpression pattern(QStringLiteral(R"(\{\{\s*text\s*\}\})"));
+    return pattern;
+}
+
 QString normalizeModelName(const QString &name) {
     const QString trimmed = name.trimmed();
     return trimmed == QLatin1String(kDefaultModelLabel) ? QString() : trimmed;
@@ -190,6 +195,34 @@ QString applyCharLimit(const QString &text, int maxChars) {
 QString resolveModelName(const TaskDefinition &task, const AppSettings &settings) {
     const QString taskModel = normalizeModelName(task.modelName);
     return taskModel.isEmpty() ? normalizeModelName(settings.modelName) : taskModel;
+}
+
+QList<ChatMessage> buildInitialMessages(const QString &prompt, const QString &selectedText, int maxChars) {
+    const QString text = applyCharLimit(selectedText, maxChars);
+
+    // Подстановка вручную: QString::replace с регулярным выражением раскрыл бы \1
+    // из выделенного текста.
+    QString filled;
+    qsizetype last = 0;
+    bool found = false;
+    auto it = textPlaceholderPattern().globalMatch(prompt);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch match = it.next();
+        filled += QStringView(prompt).mid(last, match.capturedStart() - last);
+        filled += text;
+        last = match.capturedEnd();
+        found = true;
+    }
+    if (found) {
+        filled += QStringView(prompt).mid(last);
+        return {{QStringLiteral("user"), filled}};
+    }
+
+    QList<ChatMessage> messages;
+    if (!prompt.trimmed().isEmpty())
+        messages.append({QStringLiteral("system"), prompt});
+    messages.append({QStringLiteral("user"), text});
+    return messages;
 }
 
 QJsonObject buildChatRequestBody(const QList<ChatMessage> &messages,

@@ -180,6 +180,36 @@ private slots:
         QVERIFY(body.contains("messages"));
     }
 
+    void initialMessagesWithoutPlaceholderUseSystemAndUserMessages() {
+        const QList<ChatMessage> messages = buildInitialMessages(QStringLiteral("Explain."),
+                                                                 QStringLiteral("abcdef"), 3);
+        QCOMPARE(messages.size(), 2);
+        QCOMPARE(messages.at(0).role, QStringLiteral("system"));
+        QCOMPARE(messages.at(0).content, QStringLiteral("Explain."));
+        QCOMPARE(messages.at(1).role, QStringLiteral("user"));
+        QCOMPARE(messages.at(1).content, QStringLiteral("abc"));
+
+        const QList<ChatMessage> noPrompt = buildInitialMessages(QStringLiteral("  "), QStringLiteral("x"), 0);
+        QCOMPARE(noPrompt.size(), 1);
+        QCOMPARE(noPrompt.at(0).role, QStringLiteral("user"));
+    }
+
+    void initialMessagesSubstituteTextIntoPrompt() {
+        const QList<ChatMessage> messages = buildInitialMessages(
+            QStringLiteral("Translate \"{{text}}\" and keep {{ text }} intact."), QStringLiteral("abcdef"), 3);
+        QCOMPARE(messages.size(), 1);
+        QCOMPARE(messages.at(0).role, QStringLiteral("user"));
+        QCOMPARE(messages.at(0).content, QStringLiteral("Translate \"abc\" and keep abc intact."));
+    }
+
+    void initialMessagesInsertSelectedTextLiterally() {
+        // Текст не должен раскрываться как шаблон замены и не подставляется повторно.
+        const QString text = QStringLiteral("\\1 $1 {{text}}");
+        const QList<ChatMessage> messages = buildInitialMessages(QStringLiteral("{{text}}!"), text, 0);
+        QCOMPARE(messages.size(), 1);
+        QCOMPARE(messages.at(0).content, text + QStringLiteral("!"));
+    }
+
     void resolveModelNameTreatsDefaultLabelAsEmpty() {
         TaskDefinition task;
         task.modelName = QStringLiteral("Default");

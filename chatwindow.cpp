@@ -134,11 +134,8 @@ void ChatWindow::buildUi() {
 }
 
 void ChatWindow::start(const QString &selectedText) {
-    history.clear();
     transcript.clear();
-    if (!task.prompt.trimmed().isEmpty())
-        history.append({QStringLiteral("system"), task.prompt});
-    history.append({QStringLiteral("user"), LlmApi::applyCharLimit(selectedText, settings.maxChars)});
+    history = LlmApi::buildInitialMessages(task.prompt, selectedText, settings.maxChars);
 
     show();
     // Размер рамки окна известен только после показа.
